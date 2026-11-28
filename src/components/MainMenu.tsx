@@ -20,6 +20,7 @@ export type MenuPage =
   | "play"
   | "extra"
   | "garage"
+  | "shop"
   | "options"
   | "balls"
   | "setup";
@@ -54,6 +55,7 @@ const titles: Record<MenuPage, string> = {
   play: "Play",
   extra: "Extra modes",
   garage: "Garage",
+  shop: "Shop",
   options: "Options",
   balls: "Ball collection",
   setup: "Match setup",
@@ -192,7 +194,8 @@ export function MainMenu(p: Props) {
             {(
               [
                 ["play", "PLAY", "HIT THE FIELD"],
-                ["garage", "GARAGE", "FIND YOUR SIGNATURE"],
+                ["garage", "GARAGE", "EQUIP YOUR LOADOUT"],
+                ["shop", "SHOP", "BROWSE THE WORKSHOP"],
                 ["extra", "EXTRA MODES", "BREAK THE RULES"],
                 ["balls", "BALL COLLECTION", "POWERED BY YOUR DRIVE"],
                 ["options", "OPTIONS", "MAKE IT YOURS"],
@@ -249,6 +252,8 @@ export function MainMenu(p: Props) {
                   ? "SAME GARAGE. DIFFERENT RULES."
                   : p.page === "garage"
                     ? "YOUR CAR. YOUR SIGNATURE."
+                    : p.page === "shop"
+                      ? "BROWSE. BUY. MAKE IT YOURS."
                     : p.page === "setup"
                       ? "SET THE RULES. OWN THE FIELD."
                       : p.page === "balls"
@@ -384,6 +389,7 @@ export function MainMenu(p: Props) {
               )}
             </div>
           )}
+          {p.page === "shop" && <div className="ts-shop-fullscreen">{p.children}</div>}
           {p.page === "garage" && (
             <div className="ts-garage-name">
               <span>CURRENTLY EQUIPPED</span>

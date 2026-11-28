@@ -44,6 +44,7 @@ test("home has real destinations, equipped car and no pretend online economy", (
   for (const label of [
     "PLAY",
     "GARAGE",
+    "SHOP",
     "EXTRA MODES",
     "BALL COLLECTION",
     "OPTIONS",
@@ -53,6 +54,16 @@ test("home has real destinations, equipped car and no pretend online economy", (
   assert.ok(!html.includes("ITEM SHOP"));
   assert.ok(!html.includes("CREATE PARTY"));
   assert.ok(!html.includes("EXISTING CONTROLS"));
+});
+
+test("shop is a dedicated full-screen route separate from garage inventory", () => {
+  const html = render("shop");
+  assert.ok(html.includes("class=\"ts-shop-fullscreen\""));
+  assert.ok(html.includes("EXISTING CONTROLS"));
+  assert.ok(!html.includes("ts-config-panel--shop"));
+  const photos = readFileSync(new URL("../src/game/carPhotoStudio.ts", import.meta.url), "utf8");
+  assert.ok(photos.includes("new THREE.WebGLRenderer"));
+  assert.ok(photos.includes("canvas.toDataURL"));
 });
 
 test("Play has six illustrated tiles, Extra Modes replaces Private Match", () => {
