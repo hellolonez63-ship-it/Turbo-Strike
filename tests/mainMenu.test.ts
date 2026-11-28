@@ -64,6 +64,11 @@ test("shop is a dedicated full-screen route separate from garage inventory", () 
   const photos = readFileSync(new URL("../src/game/carPhotoStudio.ts", import.meta.url), "utf8");
   assert.ok(photos.includes("new THREE.WebGLRenderer"));
   assert.ok(photos.includes("canvas.toDataURL"));
+  const wheelPhotos = readFileSync(new URL("../src/game/wheelPhotoStudio.ts", import.meta.url), "utf8");
+  assert.ok(wheelPhotos.includes("new THREE.WebGLRenderer"));
+  assert.ok(wheelPhotos.includes("car.spinGroups[0]?.clone(true)"));
+  assert.ok(wheelPhotos.includes("canvas.toDataURL"));
+  assert.ok(!readFileSync(new URL("../src/index.css", import.meta.url), "utf8").includes(".garage-art-wheel {"));
 });
 
 test("Play has six illustrated tiles, Extra Modes replaces Private Match", () => {

@@ -575,14 +575,6 @@
 .garage-item-card.is-equipped { border-left: 2px solid #6ce4bc; }
 .garage-art { position: relative; display: grid; grid-row: span 2; width: 46px; height: 48px; place-items: center; color: var(--item-color,#80e7ff); }
 .garage-art svg { width: 45px; height: auto; filter: drop-shadow(0 0 7px color-mix(in srgb,var(--item-color) 30%,transparent)); transform: rotate(var(--art-tilt,0deg)); }
-.garage-art-wheel { border: 3px solid currentColor; border-radius: 50%; box-shadow: inset 0 0 0 3px rgba(3,16,28,.95), 0 0 14px color-mix(in srgb,var(--item-color) 42%,transparent); animation: garageSpin 8s linear infinite; }
-.garage-art-wheel::before { position: absolute; inset: 5px; border: 1px solid currentColor; border-radius: 50%; content: ''; opacity: .65; }
-.garage-art-wheel i { position: absolute; left: calc(50% - 1px); width: 2px; height: 32%; transform-origin: 50% 100%; background: currentColor; box-shadow: 0 0 5px currentColor; }
-.garage-art-wheel i:nth-child(1) { transform: rotate(0deg); }
-.garage-art-wheel i:nth-child(2) { transform: rotate(45deg); }
-.garage-art-wheel i:nth-child(3) { transform: rotate(90deg); }
-.garage-art-wheel i:nth-child(4) { transform: rotate(135deg); }
-.garage-art-wheel b { width: 8px; height: 8px; border: 1px solid currentColor; border-radius: 50%; background: #071827; }
 .garage-art-explosion { overflow: hidden; }
 .garage-art-explosion i { position: absolute; width: 29px; height: 29px; border: 1px solid currentColor; border-radius: 50%; box-shadow: 0 0 11px currentColor; animation: garagePulse 1.9s ease-in-out infinite; }
 .garage-art-explosion i:nth-child(2) { width: 19px; height: 19px; animation-delay: -.6s; }
@@ -598,7 +590,6 @@
 .garage-detail-art::after { position: absolute; right: 12%; bottom: 16px; left: 12%; height: 1px; content: ''; background: linear-gradient(90deg,transparent,var(--item-color),transparent); box-shadow: 0 0 12px var(--item-color); }
 .garage-detail-art > span:last-child { position: absolute; right: 7px; bottom: 5px; color: #90aebd; font-size: 6px; font-weight: 900; letter-spacing: .16em; }
 .garage-art.is-large { width: 92px; height: 82px; border-width: 4px; }
-.garage-art-wheel.is-large { width: 74px; height: 74px; }
 .garage-art-explosion.is-large { width: 92px; height: 85px; }
 .garage-art-explosion.is-large i:first-child { width: 61px; height: 61px; }
 .garage-art-explosion.is-large i:nth-child(2) { width: 40px; height: 40px; }
@@ -650,14 +641,13 @@
   .garage-owned-mark,.garage-price { font-size: 5px; }
   .garage-detail-art { min-height: 70px; }
   .garage-art.is-large { width: 66px; height: 60px; }
-  .garage-art-wheel.is-large { width: 57px; height: 57px; }
   .garage-detail-copy h3 { font-size: 12px; }
   .garage-detail-copy p { font-size: 7px; }
   .garage-action { min-height: 31px; font-size: 7px; }
   .garage-detail-foot { font-size: 6px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .garage-art-wheel,.garage-art-explosion i { animation: none !important; }
+  .garage-art-explosion i { animation: none !important; }
 }
 
 /* Separate full-screen marketplace and real rendered vehicle-photo tiles. */
@@ -678,6 +668,8 @@
 .garage-shop-screen .garage-detail-art > .garage-art-photo.is-large img { object-fit: cover; }
 .garage-art-photo { position: relative; display: block; grid-row: span 2; width: 46px; height: 48px; overflow: hidden; border: 1px solid rgba(117,218,246,.25); border-radius: 3px 8px 3px 8px; background: linear-gradient(140deg,#122a3a,#07131f); }
 .garage-art-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.garage-art-wheel-photo img { object-fit: contain; padding: 2px; }
+.garage-shop-screen .garage-art-wheel-photo.is-large img { object-fit: contain; }
 .garage-art-photo.is-large { width: 100%; height: 100%; min-height: 105px; border: 0; border-radius: 0; }
 .garage-art-photo.is-rendering { display: grid; place-items: center; background: radial-gradient(ellipse at center, rgba(64,188,220,.17), transparent 68%), linear-gradient(140deg,#112636,#06111b); }
 .garage-art-photo.is-rendering small { color: #8edff1; font-size: 6px; font-weight: 900; letter-spacing: .16em; }
