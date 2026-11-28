@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { CarModelId, TeamId } from './types';
+import { WHEEL_STYLES } from './garageCatalog';
 
 export interface CarModelInfo {
   id: CarModelId;
   name: string;
   subtitle: string;
   tag: string;
+  shopPrice?: number;
 }
 
 export const CAR_CATALOG: ReadonlyArray<CarModelInfo> = [
@@ -52,6 +54,21 @@ export const CAR_CATALOG: ReadonlyArray<CarModelInfo> = [
     subtitle: 'Armored raid truck · bull-bar & beadlock tires',
     tag: 'MONSTER',
   },
+  { id: 'stinger_x', name: 'STINGER X', subtitle: 'Razor-nose street coupe · twin blade aero', tag: 'STREET', shopPrice: 2400 },
+  { id: 'aurora_gt', name: 'AURORA GT', subtitle: 'Long-tail grand tourer · active aero spine', tag: 'GT', shopPrice: 3600 },
+  { id: 'volt_coupe', name: 'VOLT COUPE', subtitle: 'Electric widebody · illuminated side channels', tag: 'ELECTRIC', shopPrice: 3200 },
+  { id: 'phantom_r', name: 'PHANTOM R', subtitle: 'Mid-engine track weapon · twin-deck wing', tag: 'TRACK', shopPrice: 4200 },
+  { id: 'dune_howler', name: 'DUNE HOWLER', subtitle: 'Desert rally buggy · long-travel stance', tag: 'RALLY', shopPrice: 2800 },
+  { id: 'ion_sprinter', name: 'ION SPRINTER', subtitle: 'Compact boost kart · exposed turbine pods', tag: 'SPRINT', shopPrice: 2200 },
+  { id: 'vortex_rs', name: 'VORTEX RS', subtitle: 'Aerocharged fastback · vortex rear diffuser', tag: 'FASTBACK', shopPrice: 3400 },
+  { id: 'thunderclap', name: 'THUNDERCLAP', subtitle: 'Supercharged street muscle · vented power dome', tag: 'MUSCLE', shopPrice: 3800 },
+  { id: 'wraith_neo', name: 'WRAITH NEO', subtitle: 'Low-slung stealth interceptor · razor canopy', tag: 'STEALTH', shopPrice: 4600 },
+  { id: 'comet_rally', name: 'COMET RALLY', subtitle: 'Gravel-stage homologation special · lamp bank', tag: 'RALLY', shopPrice: 3000 },
+  { id: 'titan_scout', name: 'TITAN SCOUT', subtitle: 'Lightweight trail truck · armored exo-cage', tag: 'TRAIL', shopPrice: 2600 },
+  { id: 'solaris_lm', name: 'SOLARIS LM', subtitle: 'Endurance prototype · sculpted wheel pods', tag: 'ENDURANCE', shopPrice: 4400 },
+  { id: 'nightfall', name: 'NIGHTFALL', subtitle: 'Midnight grand coupe · floating rear aero', tag: 'LUXE', shopPrice: 4000 },
+  { id: 'atlas_xr', name: 'ATLAS XR', subtitle: 'Six-wheel expedition rig · modular cargo deck', tag: 'EXPEDITION', shopPrice: 3600 },
+  { id: 'pulse_interceptor', name: 'PULSE INTERCEPTOR', subtitle: 'Formula-derived pursuit car · active fin kit', tag: 'ELITE', shopPrice: 5200 },
 ];
 
 export interface WheelPlacement {
@@ -194,6 +211,7 @@ function buildDetailedWheel(
   width: number,
   spokes: number,
   knobby = false,
+  motif = 0,
 ): {
   tire: THREE.BufferGeometry;
   rim: THREE.BufferGeometry;
@@ -257,10 +275,12 @@ function buildDetailedWheel(
     place(new THREE.CylinderGeometry(rimR * 0.26, rimR * 0.3, width * 0.96, 10), 0, 0, 0, 0, 0, Math.PI / 2),
   ];
   for (let s = 0; s < spokes; s++) {
-    const a = (s / spokes) * Math.PI * 2;
+    const a = (s / spokes) * Math.PI * 2 + (motif % 5) * 0.045;
     const cy = Math.cos(a) * (rimR * 0.48);
     const cz = Math.sin(a) * (rimR * 0.48);
-    rimParts.push(place(new THREE.BoxGeometry(width * 0.9, rimR * 0.86, 0.075), 0, cy, cz, -a));
+    const spokeWidth = width * (motif % 4 === 0 ? 0.9 : motif % 4 === 1 ? 0.64 : 0.78);
+    const spokeDepth = motif % 4 === 3 ? 0.12 : 0.075;
+    rimParts.push(place(new THREE.BoxGeometry(spokeWidth, rimR * 0.86, spokeDepth), 0, cy, cz, -a + (motif % 3) * 0.08));
   }
 
   const glowParts: THREE.BufferGeometry[] = [
@@ -292,7 +312,28 @@ function buildDetailedWheel(
   };
 }
 
+type BodyVariant = { template: CarModelId; width: number; height: number; length: number; kit: number };
+const BODY_VARIANTS: Partial<Record<CarModelId, BodyVariant>> = {
+  stinger_x: { template: 'drift_coupe', width: 1.06, height: 0.96, length: 1.05, kit: 0 },
+  aurora_gt: { template: 'apex_gt', width: 1.08, height: 0.96, length: 1.16, kit: 1 },
+  volt_coupe: { template: 'dominus_v8', width: 1.06, height: 0.98, length: 1.04, kit: 2 },
+  phantom_r: { template: 'f1_nitro', width: 1.12, height: 0.94, length: 1.04, kit: 3 },
+  dune_howler: { template: 'octane_x', width: 1.08, height: 0.98, length: 1.12, kit: 4 },
+  ion_sprinter: { template: 'octane_x', width: 0.91, height: 0.94, length: 0.92, kit: 0 },
+  vortex_rs: { template: 'cyber_wedge', width: 1.02, height: 1.03, length: 1.1, kit: 1 },
+  thunderclap: { template: 'dominus_v8', width: 1.12, height: 1.08, length: 0.99, kit: 2 },
+  wraith_neo: { template: 'cyber_wedge', width: 0.94, height: 0.9, length: 1.13, kit: 3 },
+  comet_rally: { template: 'f1_nitro', width: 0.98, height: 1.08, length: 1.1, kit: 4 },
+  titan_scout: { template: 'titan_6x6', width: 0.93, height: 0.94, length: 1.04, kit: 0 },
+  solaris_lm: { template: 'apex_gt', width: 0.98, height: 0.95, length: 1.13, kit: 2 },
+  nightfall: { template: 'drift_coupe', width: 1.04, height: 0.92, length: 1.1, kit: 3 },
+  atlas_xr: { template: 'titan_6x6', width: 1.1, height: 1.04, length: 1.12, kit: 4 },
+  pulse_interceptor: { template: 'f1_nitro', width: 1.04, height: 1.04, length: 1.07, kit: 1 },
+};
+
 function buildModelSpec(id: CarModelId): CarModelGeometries {
+  const variant = BODY_VARIANTS[id];
+  const shapeId = variant?.template ?? id;
   const body: THREE.BufferGeometry[] = [];
   const dark: THREE.BufferGeometry[] = [];
   const glass: THREE.BufferGeometry[] = [];
@@ -303,7 +344,7 @@ function buildModelSpec(id: CarModelId): CarModelGeometries {
   let wheelSpokes = 6;
   let knobby = false;
 
-  if (id === 'apex_gt') {
+  if (shapeId === 'apex_gt') {
     // 1. APEX GT — Contoured Le Mans Carbon Hypercar
     wheels = [
       { x: -1.32, y: -0.45, z: -1.48, radius: 0.6, width: 0.48, isFront: true },
@@ -395,7 +436,7 @@ function buildModelSpec(id: CarModelId): CarModelGeometries {
       place(new THREE.BoxGeometry(0.32, 0.07, 0.12), -0.96, 0.26, -2.35),
       place(new THREE.BoxGeometry(0.32, 0.07, 0.12), 0.96, 0.26, -2.35),
     );
-  } else if (id === 'dominus_v8') {
+  } else if (shapeId === 'dominus_v8') {
     // 2. DOMINUS V8 — Widebody Super Muscle + Chrome Supercharger
     wheels = [
       { x: -1.34, y: -0.45, z: -1.46, radius: 0.6, width: 0.46, isFront: true },
@@ -480,7 +521,7 @@ function buildModelSpec(id: CarModelId): CarModelGeometries {
     for (const hx of [-0.94, -0.66, 0.66, 0.94]) {
       head.push(place(new THREE.CylinderGeometry(0.11, 0.11, 0.1, 12), hx, 0.18, -2.53, Math.PI / 2));
     }
-  } else if (id === 'octane_x') {
+  } else if (shapeId === 'octane_x') {
     // 3. TURBO BUGGY — Open-Wheel Arena Stunt Racer
     wheels = [
       { x: -1.36, y: -0.43, z: -1.48, radius: 0.62, width: 0.5, isFront: true },
@@ -549,7 +590,7 @@ function buildModelSpec(id: CarModelId): CarModelGeometries {
       place(new THREE.CylinderGeometry(0.14, 0.14, 0.12, 12), 0.58, 0.24, -2.35, Math.PI / 2),
       place(new THREE.BoxGeometry(0.45, 0.12, 0.12), 0, 1.34, -0.25), // roof light pod
     );
-  } else if (id === 'f1_nitro') {
+  } else if (shapeId === 'f1_nitro') {
     // 4. FORMULA X — Open-Wheel Grand Prix Aero
     wheels = [
       { x: -1.35, y: -0.46, z: -1.52, radius: 0.59, width: 0.54, isFront: true },
@@ -620,7 +661,7 @@ function buildModelSpec(id: CarModelId): CarModelGeometries {
       place(new THREE.BoxGeometry(0.32, 0.08, 0.12), -0.25, 0.04, -2.62),
       place(new THREE.BoxGeometry(0.32, 0.08, 0.12), 0.25, 0.04, -2.62),
     );
-  } else if (id === 'cyber_wedge') {
+  } else if (shapeId === 'cyber_wedge') {
     // 5. CYBER BLADE — Stealth Faceted Razor Supercar
     wheels = [
       { x: -1.32, y: -0.45, z: -1.48, radius: 0.6, width: 0.48, isFront: true },
@@ -687,7 +728,7 @@ function buildModelSpec(id: CarModelId): CarModelGeometries {
       place(new THREE.BoxGeometry(0.08, 0.07, 2.9), 1.39, 0.06, 0.05),
     );
     head.push(place(new THREE.BoxGeometry(2.48, 0.09, 0.14), 0, 0.1, -2.54));
-  } else if (id === 'drift_coupe') {
+  } else if (shapeId === 'drift_coupe') {
     // 6. JDM DRIFT — Widebody Tuned Fastback
     wheels = [
       { x: -1.34, y: -0.45, z: -1.46, radius: 0.6, width: 0.48, isFront: true },
@@ -827,6 +868,57 @@ function buildModelSpec(id: CarModelId): CarModelGeometries {
     }
   }
 
+  if (variant) {
+    for (const parts of [body, dark, glass, rim, glow, head]) {
+      for (const geo of parts) geo.scale(variant.width, variant.height, variant.length);
+    }
+    wheels = wheels.map((wheel) => ({
+      ...wheel,
+      x: wheel.x * variant.width,
+      z: wheel.z * variant.length,
+      radius: wheel.radius * Math.min(variant.width, variant.length),
+      width: wheel.width * variant.width,
+    }));
+    const w = variant.width, h = variant.height, l = variant.length;
+    // Each workshop body receives a different aero package rather than a recoloured template.
+    if (variant.kit === 0) {
+      body.push(place(new THREE.BoxGeometry(0.2 * w, 0.42 * h, 2.05 * l), -0.7 * w, 0.34 * h, 0.08));
+      body.push(place(new THREE.BoxGeometry(0.2 * w, 0.42 * h, 2.05 * l), 0.7 * w, 0.34 * h, 0.08));
+      dark.push(place(new THREE.BoxGeometry(2.86 * w, 0.12, 0.56 * l), 0, -0.22, -2.35 * l));
+      glow.push(place(new THREE.BoxGeometry(0.08, 0.18 * h, 1.65 * l), -1.28 * w, 0.12, 0.12));
+      glow.push(place(new THREE.BoxGeometry(0.08, 0.18 * h, 1.65 * l), 1.28 * w, 0.12, 0.12));
+    } else if (variant.kit === 1) {
+      body.push(place(new THREE.BoxGeometry(2.7 * w, 0.1 * h, 0.62 * l), 0, 1.12 * h, 2.25 * l, 0.08));
+      body.push(place(new THREE.BoxGeometry(0.12 * w, 0.54 * h, 0.66 * l), -1.28 * w, 0.94 * h, 2.2 * l));
+      body.push(place(new THREE.BoxGeometry(0.12 * w, 0.54 * h, 0.66 * l), 1.28 * w, 0.94 * h, 2.2 * l));
+      dark.push(place(new THREE.BoxGeometry(2.38 * w, 0.2 * h, 0.74 * l), 0, -0.24, 2.3 * l));
+      glow.push(place(new THREE.BoxGeometry(2.5 * w, 0.05, 0.1), 0, 1.16 * h, 2.54 * l));
+    } else if (variant.kit === 2) {
+      body.push(place(new THREE.BoxGeometry(1.05 * w, 0.28 * h, 1.18 * l), 0, 0.55 * h, -1.05 * l));
+      body.push(place(new THREE.BoxGeometry(0.24 * w, 0.2 * h, 1.32 * l), -1.3 * w, 0.05, -0.15));
+      body.push(place(new THREE.BoxGeometry(0.24 * w, 0.2 * h, 1.32 * l), 1.3 * w, 0.05, -0.15));
+      rim.push(place(new THREE.CylinderGeometry(0.13, 0.18, 0.36, 12), -0.34, 0.7 * h, -1.1 * l, Math.PI / 2));
+      rim.push(place(new THREE.CylinderGeometry(0.13, 0.18, 0.36, 12), 0.34, 0.7 * h, -1.1 * l, Math.PI / 2));
+      glow.push(place(new THREE.BoxGeometry(2.5 * w, 0.08, 0.1), 0, 0.34 * h, 2.5 * l));
+    } else if (variant.kit === 3) {
+      body.push(place(new THREE.BoxGeometry(0.13 * w, 0.85 * h, 0.15 * l), 0, 0.86 * h, 0.16 * l));
+      body.push(place(new THREE.BoxGeometry(0.12 * w, 0.38 * h, 0.58 * l), -1.3 * w, 0.95 * h, 2.08 * l));
+      body.push(place(new THREE.BoxGeometry(0.12 * w, 0.38 * h, 0.58 * l), 1.3 * w, 0.95 * h, 2.08 * l));
+      dark.push(place(new THREE.BoxGeometry(2.62 * w, 0.13 * h, 0.48 * l), 0, 1.22 * h, 2.18 * l));
+      glow.push(place(new THREE.BoxGeometry(0.08, 0.4 * h, 0.54 * l), -1.31 * w, 1.1 * h, 2.18 * l));
+      glow.push(place(new THREE.BoxGeometry(0.08, 0.4 * h, 0.54 * l), 1.31 * w, 1.1 * h, 2.18 * l));
+    } else {
+      dark.push(place(new THREE.BoxGeometry(2.2 * w, 0.12 * h, 1.48 * l), 0, 1.3 * h, -0.1));
+      dark.push(place(new THREE.BoxGeometry(2.4 * w, 0.12, 0.14), 0, 1.42 * h, -0.7 * l));
+      dark.push(place(new THREE.BoxGeometry(2.4 * w, 0.12, 0.14), 0, 1.42 * h, 0.4 * l));
+      for (const side of [-1, 1]) {
+        rim.push(place(new THREE.CylinderGeometry(0.1, 0.1, 0.92 * h, 10), side * 0.94 * w, 1.0 * h, 1.28 * l, -0.12));
+        glow.push(place(new THREE.BoxGeometry(0.08, 0.12, 1.4 * l), side * 1.38 * w, 0.22 * h, -1.48 * l));
+      }
+      for (const x of [-0.72, -0.24, 0.24, 0.72]) head.push(place(new THREE.CylinderGeometry(0.12, 0.12, 0.14, 12), x * w, 1.48 * h, -2.22 * l, Math.PI / 2));
+    }
+  }
+
   const refW = wheels[0];
   const singleWheel = buildDetailedWheel(refW.radius, refW.width, wheelSpokes, knobby);
 
@@ -903,8 +995,10 @@ export function createHeroCarVisual(
   modelId: CarModelId,
   team: TeamId,
   castShadow: boolean,
+  wheelStyleId = 'wheel-01',
 ): HeroCarVisual {
   const specs = getCarModelGeometries(modelId);
+  const wheelStyle = WHEEL_STYLES.find((style) => style.id === wheelStyleId);
   const group = new THREE.Group();
 
   const bodyMat = new THREE.MeshPhysicalMaterial({
@@ -929,13 +1023,13 @@ export function createHeroCarVisual(
     envMapIntensity: 1.8,
   });
   const rimMat = new THREE.MeshStandardMaterial({
-    color: 0xdce6f5,
+    color: wheelStyle?.metalColor ?? 0xdce6f5,
     roughness: 0.18,
     metalness: 0.92,
     envMapIntensity: 1.5,
   });
   const glowMat = new THREE.MeshBasicMaterial({
-    color: team === 'blue' ? 0x44eeff : 0xffcc22,
+    color: wheelStyle?.glowColor ?? (team === 'blue' ? 0x44eeff : 0xffcc22),
   });
   const headMat = new THREE.MeshBasicMaterial({ color: 0xf4f9ff });
 
@@ -953,15 +1047,18 @@ export function createHeroCarVisual(
   const steerPivots: THREE.Group[] = [];
   const spinGroups: THREE.Group[] = [];
   const wheelRadii: number[] = [];
+  const customWheel = wheelStyle
+    ? buildDetailedWheel(specs.wheels[0].radius, specs.wheels[0].width, wheelStyle.spokes, wheelStyle.motif === 7, wheelStyle.motif)
+    : null;
 
   for (const w of specs.wheels) {
     const steerPivot = new THREE.Group();
     steerPivot.position.set(w.x, w.y, w.z);
     const spinGroup = new THREE.Group();
 
-    const tireM = new THREE.Mesh(specs.wheelTireGeo, darkMat);
-    const rimM = new THREE.Mesh(specs.wheelRimGeo, rimMat);
-    const glowM = new THREE.Mesh(specs.wheelGlowGeo, glowMat);
+    const tireM = new THREE.Mesh(customWheel?.tire ?? specs.wheelTireGeo, darkMat);
+    const rimM = new THREE.Mesh(customWheel?.rim ?? specs.wheelRimGeo, rimMat);
+    const glowM = new THREE.Mesh(customWheel?.glow ?? specs.wheelGlowGeo, glowMat);
     tireM.castShadow = castShadow;
 
     const rScale = w.radius / specs.wheels[0].radius;
@@ -992,6 +1089,9 @@ export function createHeroCarVisual(
       rimMat.dispose();
       glowMat.dispose();
       headMat.dispose();
+      customWheel?.tire.dispose();
+      customWheel?.rim.dispose();
+      customWheel?.glow.dispose();
     },
   };
 }
