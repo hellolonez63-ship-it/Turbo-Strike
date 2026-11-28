@@ -4,6 +4,8 @@ import { ArenaMusicPlayer } from './components/ArenaMusicPlayer';
 import { MenuVersion } from './components/MenuVersion';
 import { SportsStandings } from './components/SportsStandings';
 import { SportsScoreboard } from './components/SportsScoreboard';
+import { BatSportsScoreboard } from './components/BatSportsScoreboard';
+import { isBatSport, TENNIS_FORMATS } from './game/batSports';
 import { MysteryHud } from './components/MysteryHud';
 import { isMysteryMode, MYSTERY_MODES } from './game/mysteryModes';
 import { isSportsMode } from './game/sportsWorld';
@@ -166,6 +168,8 @@ const ARENA_MODES: Array<{
     activeClass: 'border-cyan-300 bg-cyan-500/20 text-white',
     tagActiveClass: 'bg-cyan-500/30 text-cyan-200',
   },
+  { id: 'car_tennis', name: 'CAR TENNIS', sub: 'ONE shared court · 1v1 to 11v11 · One bounce · Drive balls after points', tag: 'TEAM TENNIS', activeClass: 'border-lime-300 bg-lime-500/20 text-white', tagActiveClass: 'bg-lime-500/30 text-lime-200' },
+  { id: 'car_baseball', name: 'CAR BASEBALL', sub: 'You + 10 AIs · 11 PRIVATE fields · Time your swing · 12 pitches · Drive balls after plays', tag: 'BATTING', activeClass: 'border-red-300 bg-red-500/20 text-white', tagActiveClass: 'bg-red-500/30 text-red-200' },
   {
     id: 'gocar',
     name: 'GOCAR (GOLF + CAR)',
@@ -220,6 +224,8 @@ function getArenaButtonLabel(mode: ArenaMode): string {
       return 'Arena: Car Bowling';
     case 'volleycar':
       return 'Arena: Volleycar';
+    case 'car_tennis': return 'Arena: Car Tennis';
+    case 'car_baseball': return 'Arena: Car Baseball';
     case 'gocar':
       return 'Arena: GOCAR Golf';
     default:
@@ -572,7 +578,7 @@ export default function App() {
   };
 
   const handleSelectTeamSize = (size: TeamSize) => {
-    if (isSportsMode(arenaMode)) return;
+    if (isSportsMode(arenaMode) || arenaMode === 'car_baseball' || arenaMode === 'car_tennis' && !TENNIS_FORMATS.includes(size)) return;
     const isGocarFormat =
       size === '1v1v1v1' ||
       size === '1v1v1v1v1' ||
@@ -592,7 +598,9 @@ export default function App() {
 
   const handleSelectArenaMode = (mode: ArenaMode) => {
     setArenaMode(mode);
-    if (isSportsMode(mode)) setTeamSize(isSportsMode(arenaMode) ? (teamSize === '11p' ? '11p' : '1v1') : '11p');
+    if (mode === 'car_baseball') setTeamSize('11p');
+    else if (mode === 'car_tennis') setTeamSize(TENNIS_FORMATS.includes(teamSize) ? teamSize : '1v1');
+    else if (isSportsMode(mode)) setTeamSize(isSportsMode(arenaMode) ? (teamSize === '11p' ? '11p' : '1v1') : '11p');
     else if (teamSize === '11p') setTeamSize('1v1');
     const isGocarFormat =
       teamSize === '1v1v1v1' ||
@@ -604,7 +612,7 @@ export default function App() {
       if (teamSize !== '1v1' && !isGocarFormat) {
         setTeamSize('1v1');
       }
-    } else if (isGocarFormat && !isSportsMode(mode)) {
+    } else if (isGocarFormat && !isSportsMode(mode) && !isBatSport(mode)) {
       setTeamSize('1v1');
     }
     engineRef.current?.setArenaMode(mode, false);
@@ -614,7 +622,9 @@ export default function App() {
     const next = engineRef.current?.cycleArenaMode();
     if (next) {
       setArenaMode(next);
-      if (isSportsMode(next)) setTeamSize(isSportsMode(arenaMode) ? (teamSize === '11p' ? '11p' : '1v1') : '11p');
+      if (next === 'car_baseball') setTeamSize('11p');
+      else if (next === 'car_tennis') setTeamSize(TENNIS_FORMATS.includes(teamSize) ? teamSize : '1v1');
+      else if (isSportsMode(next)) setTeamSize(isSportsMode(arenaMode) ? (teamSize === '11p' ? '11p' : '1v1') : '11p');
       else if (teamSize === '11p') setTeamSize('1v1');
       const isGocarFormat =
         teamSize === '1v1v1v1' ||
@@ -626,7 +636,7 @@ export default function App() {
         if (teamSize !== '1v1' && !isGocarFormat) {
           setTeamSize('1v1');
         }
-      } else if (isGocarFormat && !isSportsMode(next)) {
+      } else if (isGocarFormat && !isSportsMode(next) && !isBatSport(next)) {
         setTeamSize('1v1');
       }
     }
@@ -672,7 +682,7 @@ export default function App() {
         driveInventoryRef.current = inventory;
         setDriveBalls(balls);
         setDriveStatus(
-          `Loaded ${balls.length} public balls · ${inventory.length} in inventory (rotates after goals, mystery events, bowling rolls & volley points)`,
+          `Loaded ${balls.length} public balls · ${inventory.length} in inventory (rotates after goals, mystery events, bowling rolls, tennis points, baseball plays & volley points)`,
         );
         engineRef.current?.setGocarDrivePool(balls, inventory, null);
         if (balls.length > 0 && engineRef.current) {
@@ -734,7 +744,7 @@ export default function App() {
       driveInventoryRef.current = inventory;
       setDriveBalls(balls);
       setDriveStatus(
-        `Picked ${balls.length} balls · ${inventory.length} in inventory (rotates after goals, mystery events, bowling rolls & volley points)`,
+        `Picked ${balls.length} balls · ${inventory.length} in inventory (rotates after goals, mystery events, bowling rolls, tennis points, baseball plays & volley points)`,
       );
       engineRef.current?.setGocarDrivePool(balls, inventory, token);
       if (balls.length > 0 && engineRef.current) {
@@ -887,8 +897,10 @@ export default function App() {
       {!menuOpen && (
         <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between px-6 py-4">
           {/* Scoreboard */}
-          <div className={`flex items-start justify-center ${hud.sports ? 'pt-14 md:pt-0' : ''}`}>
-            {hud.sports ? (
+          <div className={`flex items-start justify-center ${hud.sports || hud.batSports ? 'pt-14 md:pt-0' : ''}`}>
+            {hud.batSports ? (
+              <BatSportsScoreboard state={hud.batSports} blue={hud.scoreBlue} orange={hud.scoreOrange} onMenu={() => engineRef.current?.openMenu()} onReset={() => engineRef.current?.resetMatch()} onExit={() => engineRef.current?.exitToMenu()} />
+            ) : hud.sports ? (
               <SportsScoreboard sports={hud.sports} blue={hud.scoreBlue} orange={hud.scoreOrange}
                 onMenu={() => engineRef.current?.openMenu()} onReset={() => engineRef.current?.resetMatch()} onExit={() => engineRef.current?.exitToMenu()} />
             ) : hud.gocar ? (
@@ -1179,7 +1191,7 @@ export default function App() {
           )}
 
           {/* Sports modes keep their compact menu/restart buttons in their scoreboard. */}
-          {!uiHidden && !hud.sports && (
+          {!uiHidden && !hud.sports && !hud.batSports && (
             <div className="pointer-events-auto fixed top-4 right-6 flex max-w-[460px] flex-wrap justify-end gap-2">
               <button
                 type="button"
@@ -1375,7 +1387,7 @@ export default function App() {
                   <kbd className="mx-0.5 inline-block rounded border border-white/25 bg-white/12 px-1.5 py-0.5 text-[11px] font-semibold text-white">
                     K
                   </kbd>{' '}
-                  Jump &amp; Double-Jump Flip &nbsp;
+                  {hud.batSports?.baseball ? 'Swing at the pitch' : 'Jump & Double-Jump Flip'} &nbsp;
                   <kbd className="mx-0.5 inline-block rounded border border-white/25 bg-white/12 px-1.5 py-0.5 text-[11px] font-semibold text-white">
                     J
                   </kbd>{' '}
@@ -1552,18 +1564,19 @@ export default function App() {
                 ) : (
                   <>
                     <h2 className="font-display text-lg font-bold tracking-wider text-amber-300 uppercase italic">
-                      {hud.sports?.format ? (hud.sports.winnerIds?.includes(0) ? hud.sports.winnerIds.length > 1 ? 'TIED FOR FIRST!' : 'YOU WIN!' : `${hud.sports.standings?.[0]?.name} WINS!`) : hud.sports?.bowling ? 'BOWLING COMPLETE!' : matchResult.title}
+                      {hud.batSports?.baseball ? (hud.batSports.winnerIds?.includes(0) ? (hud.batSports.winnerIds.length > 1 ? 'TIED BASEBALL CHAMPIONS!' : 'BASEBALL CHAMPION!') : `${hud.batSports.standings?.[0]?.name} WINS!`) : hud.sports?.format ? (hud.sports.winnerIds?.includes(0) ? hud.sports.winnerIds.length > 1 ? 'TIED FOR FIRST!' : 'YOU WIN!' : `${hud.sports.standings?.[0]?.name} WINS!`) : hud.sports?.bowling ? 'BOWLING COMPLETE!' : matchResult.title}
                     </h2>
                     <p className="mt-0.5 text-[13px] text-slate-200">
-                      {hud.sports?.format ? '11-PLAYER FREE-FOR-ALL · YOUR SCORE: ' : 'Final Score: '}
+                      {hud.batSports?.baseball ? '12-PITCH CHALLENGE · YOUR RUNS: ' : hud.sports?.format ? '11-PLAYER FREE-FOR-ALL · YOUR SCORE: ' : 'Final Score: '}
                       <strong className="font-mono-num">
-                        {hud.sports?.format
+                        {hud.batSports?.baseball ? `${matchResult.scoreBlue} RUNS · ${hud.batSports.baseball.hits} HITS` : hud.sports?.format
                           ? `${matchResult.scoreBlue}${hud.sports.bowling ? ' / 300 · TEN FRAMES' : ' PTS'}`
                           : hud.sports?.bowling
                           ? `${matchResult.scoreBlue} / 300 · TEN FRAMES`
                           : `BLUE ${matchResult.scoreBlue} — ${matchResult.scoreOrange} ORANGE`}
                       </strong>
                     </p>
+                    {hud.batSports?.standings && <SportsStandings standings={hud.batSports.standings} winnerIds={hud.batSports.winnerIds} />}
                     {hud.sports?.standings && <SportsStandings standings={hud.sports.standings} winnerIds={hud.sports.winnerIds} />}
                   </>
                 )}
@@ -1695,10 +1708,12 @@ export default function App() {
               </div>
             )}
 
+            {arenaMode === 'car_baseball' && <div className="rounded border border-red-300/30 bg-red-500/10 p-2 text-xs text-red-100">11 contestants · 11 separate baseball fields · You + 10 AIs · One runs leaderboard. Your personal pause never stops rivals.</div>}
+            {arenaMode === 'car_tennis' && <div className="rounded border border-lime-300/30 bg-lime-500/10 p-2 text-xs text-lime-100">ONE shared tennis court. Choose 1v1, 2v2, 3v3, 4v4, 5v5, 10v10, or 11v11 below. Teams share their half; no private courts.</div>}
             {/* Team Size */}
             <div>
               <div className="mb-1.5 text-[10px] font-bold tracking-[0.18em] text-slate-400 uppercase">
-                Team Size {isSportsMode(arenaMode) ? '(Use Sports Format above)' : arenaMode === 'gocar' ? '(Switch to 1v1 or Arena Mode)' : ''}
+                Team Size {arenaMode === 'car_baseball' ? '(Fixed 11-player championship)' : isSportsMode(arenaMode) ? '(Use Sports Format above)' : arenaMode === 'gocar' ? '(Switch to 1v1 or Arena Mode)' : ''}
               </div>
               <div className="grid grid-cols-4 gap-1.5">
                 {(
@@ -1709,6 +1724,7 @@ export default function App() {
                     { id: '4v4', label: '4v4' },
                     { id: '5v5', label: '5v5' },
                     { id: '10v10', label: '10v10' },
+                    { id: '11v11', label: '11v11' },
                     { id: '20v20', label: '20v20' },
                     { id: '30v30', label: '30v30' },
                     { id: '40v40', label: '40v40' },
@@ -1733,7 +1749,7 @@ export default function App() {
                       key={item.id}
                       type="button"
                       onClick={() => handleSelectTeamSize(item.id)}
-                      disabled={isSportsMode(arenaMode)}
+                      disabled={isSportsMode(arenaMode) || arenaMode === 'car_baseball' || arenaMode === 'car_tennis' && !TENNIS_FORMATS.includes(item.id)}
                       className={`disabled:cursor-not-allowed disabled:opacity-35 cursor-pointer rounded-md border px-1.5 py-1.5 text-center text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase transition-all ${
                         active
                           ? 'border-sky-400 bg-sky-500/25 font-bold text-white shadow-[0_0_16px_rgba(0,175,255,0.22)]'
@@ -2026,7 +2042,7 @@ export default function App() {
                 <span className="text-rose-300">{hud.webglError}</span>
               ) : (
                 <>
-                  <strong className="text-white">Controls:</strong> WASD Drive · K Jump/Flip · J
+                  <strong className="text-white">Controls:</strong> WASD Drive · K {arenaMode === 'car_baseball' ? 'Swing' : 'Jump/Flip'} · J
                   Boost · Shift Drift · C Ball Cam · H Hide UI · M Menu
                 </>
               )}

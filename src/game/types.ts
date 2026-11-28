@@ -13,6 +13,7 @@ export type TeamSize =
   | '4v4'
   | '5v5'
   | '10v10'
+  | '11v11'
   | '20v20'
   | '30v30'
   | '40v40'
@@ -43,6 +44,8 @@ export type ArenaMode =
   | 'hyper_pinball'
   | 'car_bowling'
   | 'volleycar'
+  | 'car_tennis'
+  | 'car_baseball'
   | 'mystery_rift'
   | 'mystery_storm'
   | 'mystery_circuit'
@@ -403,6 +406,19 @@ export interface SportsHud {
   };
 }
 
+export interface BatSportsHud {
+  mode: 'car_tennis' | 'car_baseball';
+  status: string;
+  instruction: string;
+  playerPaused: boolean;
+  serving?: TeamId;
+  bounces?: number;
+  perTeam?: number;
+  baseball?: { pitches: number; totalPitches: number; runs: number; hits: number; strikes: number; outs: number; bases: boolean[]; distance: number };
+  standings?: SportsStanding[];
+  winnerIds?: number[];
+}
+
 export interface HudSnapshot {
   phase: GamePhase;
   matchRunning: boolean;
@@ -421,5 +437,6 @@ export interface HudSnapshot {
   webglError: string | null;
   gocar?: GocarHudState | null;
   sports?: SportsHud | null;
+  batSports?: BatSportsHud | null;
   mystery?: import('./mysteryModes').MysteryHud | null;
 }

@@ -1,4 +1,8 @@
-# Car Bowling and Volleycar — v0.4.0
+# Car Bowling and Volleycar — v0.5.0
+
+For the new shared-court Tennis and eleven-field Baseball modes, see
+[Car Tennis + Car Baseball](tennis-baseball.md). The format instructions below
+apply to Bowling and Volleycar, not the new sports.
 
 Select either mode in **Arena Mode**, choose **Sports Format**, then press **Play**.
 Both default to **11-player free-for-all: you + 10 AI rivals**, with individual
