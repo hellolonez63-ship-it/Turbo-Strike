@@ -15,6 +15,7 @@ import { MysteryHud } from './components/MysteryHud';
 import { isMysteryMode, MYSTERY_MODES } from './game/mysteryModes';
 import { isSportsMode } from './game/sportsWorld';
 import { ArenaEngine } from './game/arenaEngine';
+import { PRIVATE_BALL_PRESETS, PRIVATE_MUTATIONS, PRIVATE_MATCH_MAX_BALLS, type PrivateMutationId, type PrivateMatchSettings } from './game/privateMatch';
 import { applyCustomFontFiles, resetCustomFonts } from './game/assetLoader';
 import { CAR_CATALOG } from './game/carModels';
 import { GARAGE_SAVE_KEY, GOAL_EXPLOSIONS, WHEEL_STYLES, loadGarageSave, type GarageSave } from './game/garageCatalog';
@@ -160,6 +161,9 @@ export default function App() {
   };
   const [teamSize, setTeamSize] = useState<TeamSize>('1v1');
   const [arenaMode, setArenaMode] = useState<ArenaMode>('normal');
+  const [privateMatchEnabled, setPrivateMatchEnabled] = useState(false);
+  const [privateBallCount, setPrivateBallCount] = useState(1);
+  const [privateMutations, setPrivateMutations] = useState<PrivateMutationId[]>([]);
   const [menuPage, setMenuPage] = useState<MenuPage>('home');
   const [modeCategory, setModeCategory] = useState<ModeCategory>('all');
   const [carModel, setCarModel] = useState<CarModelId>(() => {
@@ -488,11 +492,25 @@ export default function App() {
     setMenuPage(page);
   };
 
+  const handlePrivateMatch = () => {
+    setPrivateMatchEnabled(true);
+    setPrivateBallCount(1);
+    setPrivateMutations([]);
+    setMenuPage('setup');
+  };
+
   const handlePlay = () => {
     if (!hud.engineReady) return;
     setMatchResult(null);
     setMenuOpen(false);
     setMusicPlayTrigger((prev) => prev + 1);
+    const privateSettings: PrivateMatchSettings = {
+      enabled: privateMatchEnabled,
+      mode: arenaMode,
+      ballCount: privateMatchEnabled ? privateBallCount : 1,
+      mutations: privateMatchEnabled ? privateMutations : [],
+    };
+    engineRef.current?.setPrivateMatchSettings(privateSettings);
     engineRef.current?.startMatch();
   };
 
@@ -842,6 +860,7 @@ export default function App() {
       {/* In-Game HUD */}
       {!menuOpen && (
         <div className={`ts-match-hud ts-match-${hud.gocar ? 'gocar' : hud.sports ? 'sports' : hud.batSports ? 'bat-sports' : 'arena'} pointer-events-none fixed inset-0 z-10 flex flex-col justify-between px-6 py-4`}>
+          {privateMatchEnabled && !uiHidden && <div className="absolute top-4 left-6 rounded border border-cyan-300/35 bg-slate-950/85 px-2.5 py-1.5 text-[10px] font-black tracking-wider text-cyan-100">PRIVATE · {privateBallCount} BALL{privateBallCount === 1 ? '' : 'S'} · {privateMutations.length} MUTATION{privateMutations.length === 1 ? '' : 'S'}</div>}
           <div className="ts-match-difficulty absolute right-4 bottom-44 rounded border border-violet-300/25 bg-slate-950/85 px-2 py-1 text-[10px] font-bold text-violet-200" aria-label="Current AI difficulty">AI: {DIFFICULTIES[hud.difficulty ?? difficulty].label.toUpperCase()}</div>
           {/* Scoreboard */}
           <div className={`ts-match-score-wrap flex items-start justify-center ${hud.sports || hud.batSports ? 'pt-14 md:pt-0' : ''}`}>
@@ -1467,8 +1486,48 @@ export default function App() {
           arenas={ARENA_MODES} carName={CAR_CATALOG.find((c) => c.id === carModel)?.name ?? 'APEX GT'}
           playerName={driveUser?.displayName ?? 'ROOKIE DRIVER'} modeName={ARENA_MODES.find((m) => m.id === arenaMode)?.name ?? 'SOCCAR'}
           teamSize={teamSize} difficulty={difficulty} ready={hud.engineReady} error={hud.webglError}
-          result={!!matchResult} onPlay={handlePlay}>
+          result={!!matchResult} onPlay={handlePlay} onPrivateMatch={handlePrivateMatch}>
           {menuPage === 'setup' && <>
+            <section className="rounded-lg border border-cyan-300/30 bg-[#081a2b]/95 p-3 shadow-[0_0_24px_rgba(56,189,248,0.08)]" aria-label="Private match creator">
+              <div className="mb-2 flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-xs font-black tracking-[0.18em] text-cyan-200">PRIVATE MATCH CREATOR</h2>
+                  <p className="mt-1 text-[10px] text-slate-300">Local custom rules · choose any mode, up to 100 live balls, and stack mutations.</p>
+                </div>
+                <button type="button" aria-pressed={privateMatchEnabled} onClick={() => setPrivateMatchEnabled((enabled) => !enabled)} className={`shrink-0 rounded border px-2.5 py-1.5 text-[10px] font-black tracking-wider ${privateMatchEnabled ? 'border-cyan-300 bg-cyan-400/20 text-cyan-100' : 'border-white/20 text-slate-300 hover:bg-white/10'}`}>
+                  {privateMatchEnabled ? 'PRIVATE ON' : 'ENABLE'}
+                </button>
+              </div>
+              {privateMatchEnabled && <div className="space-y-3 border-t border-white/10 pt-3">
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-300">
+                  Arena / game mode
+                  <select aria-label="Private match game mode" value={arenaMode} onChange={(event) => handleSelectArenaMode(event.target.value as ArenaMode)} className="mt-1 block w-full rounded border border-white/15 bg-[#091321] px-2.5 py-2 text-xs font-semibold text-white">
+                    {ARENA_MODES.map((mode) => <option key={mode.id} value={mode.id}>{mode.name}</option>)}
+                  </select>
+                </label>
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-300">
+                    <span>Live balls</span><strong className="text-cyan-200">{privateBallCount} / {PRIVATE_MATCH_MAX_BALLS}</strong>
+                  </div>
+                  <div className="grid grid-cols-6 gap-1.5">
+                    {PRIVATE_BALL_PRESETS.map((count) => <button key={count} type="button" aria-pressed={privateBallCount === count} onClick={() => setPrivateBallCount(count)} className={`rounded border px-1 py-1.5 text-[10px] font-black ${privateBallCount === count ? 'border-cyan-300 bg-cyan-400/20 text-white' : 'border-white/15 text-slate-300 hover:bg-white/10'}`}>{count === 100 ? 'MAX 100' : count}</button>)}
+                  </div>
+                  <input aria-label="Custom live ball count" className="mt-2 w-full accent-cyan-300" type="range" min={1} max={PRIVATE_MATCH_MAX_BALLS} step={1} value={privateBallCount} onChange={(event) => setPrivateBallCount(Number(event.target.value))} />
+                  <p className="mt-1 text-[9px] text-slate-400">At 100 balls, secondary balls use batched rendering and capped, broad-phase collision checks.</p>
+                </div>
+                <fieldset>
+                  <legend className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-300">Stack mutations</legend>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {PRIVATE_MUTATIONS.map((mutation) => {
+                      const selected = privateMutations.includes(mutation.id);
+                      return <button key={mutation.id} type="button" aria-pressed={selected} title={mutation.description} onClick={() => setPrivateMutations((current) => selected ? current.filter((id) => id !== mutation.id) : [...current, mutation.id])} className={`rounded border px-2 py-2 text-left transition-colors ${selected ? 'border-fuchsia-300/70 bg-fuchsia-400/15 text-fuchsia-100' : 'border-white/10 bg-white/[0.025] text-slate-300 hover:border-fuchsia-300/40'}`}>
+                        <span className="block text-[9px] font-black tracking-wider">{mutation.label}</span><span className="mt-0.5 block text-[9px] leading-snug text-slate-400">{mutation.description}</span>
+                      </button>;
+                    })}
+                  </div>
+                </fieldset>
+              </div>}
+            </section>
             {/* Post-Match Result Card */}
             {matchResult && (
               <div className="ts-match-result-card rounded-lg border border-amber-400/45 bg-[#101c3e]/95 px-3.5 py-2.5">

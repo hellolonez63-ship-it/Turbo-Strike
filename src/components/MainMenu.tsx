@@ -47,6 +47,7 @@ interface Props {
   error: string | null;
   result: boolean;
   onPlay: () => void;
+  onPrivateMatch: () => void;
   children: ReactNode;
 }
 
@@ -143,12 +144,12 @@ export function MainMenu(p: Props) {
       action: () => chooseCategory("mystery"),
     },
     {
-      title: "PLAY OFFLINE",
-      sub: "YOUR CAR. YOUR COMPETITION.",
+      title: "PRIVATE MATCH",
+      sub: "YOUR MODE. YOUR BALLS. YOUR RULES.",
       image: "soccar",
       color: "#79c4ff",
       Icon: Gauge,
-      action: () => p.onNavigate("setup"),
+      action: p.onPrivateMatch,
     },
     {
       title: "EXTRA MODES",

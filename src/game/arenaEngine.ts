@@ -85,6 +85,7 @@ import { GoalNet } from './goalNet';
 import { TemplateCache } from './templateCache';
 import { HoopsNetSystem } from './hoopsNet';
 import { SoundEngine } from './sound';
+import { normalizePrivateMatchSettings, PRIVATE_MATCH_MAX_BALLS, type PrivateMatchSettings, type PrivateMutationId } from './privateMatch';
 import { BowlingGame, VOLLEY_GRAVITY, VOLLEY_NET_HEIGHT, volleyGroundPoint, volleyWinner } from './sportsRules';
 import { SportsWorld, isSportsMode } from './sportsWorld';
 import {
@@ -205,6 +206,16 @@ interface CarInstancedMeshes {
   mode: 'detail' | 'swarm';
   batches?: DetailCarBatch[];
   swarm?: THREE.InstancedMesh;
+}
+
+interface PrivateExtraBall {
+  pos: THREE.Vector3;
+  prevPos: THREE.Vector3;
+  vel: THREE.Vector3;
+  angVel: THREE.Vector3;
+  radius: number;
+  spinAxis: THREE.Vector3;
+  spinSpeed: number;
 }
 
 interface GocarBallState {
@@ -465,6 +476,11 @@ export class ArenaEngine {
   private proBallTextures: ProBallTextureSet | null = null;
   private microDetailMaps: MicroDetailMapSet | null = null;
   private ball!: BallState;
+  private privateMatchSettings: PrivateMatchSettings = normalizePrivateMatchSettings({ enabled: false });
+  private privateMutationSet = new Set<PrivateMutationId>();
+  private privateExtraBalls: PrivateExtraBall[] = [];
+  private privateBallInstances: THREE.InstancedMesh | null = null;
+  private privateBallDummy = new THREE.Object3D();
   private goalCamFocus = new THREE.Vector3();
   private camPosCurrent = new THREE.Vector3(16, 8, 22);
   private camLookCurrent = new THREE.Vector3(0.5, 2.4, 2);
@@ -603,6 +619,26 @@ export class ArenaEngine {
   private difficultyInput: CarInput = { throttle: 0, steer: 0, jump: false, boost: false, drift: false };
 
   getDifficulty(): AiDifficulty { return parseDifficulty(this.aiDifficulty); }
+
+  setPrivateMatchSettings(settings: Partial<PrivateMatchSettings>): void {
+    this.privateMatchSettings = normalizePrivateMatchSettings(settings, this.arenaMode);
+    this.privateMutationSet = new Set(this.privateMatchSettings.mutations);
+    if (this.privateMatchSettings.enabled && this.arenaMode !== this.privateMatchSettings.mode) {
+      this.setArenaMode(this.privateMatchSettings.mode, false);
+    }
+    if (this.engineReady) {
+      this.resetPrivateExtraBalls();
+      this.emitHudSnapshot(true);
+    }
+  }
+
+  private hasPrivateMutation(id: PrivateMutationId): boolean {
+    return this.privateMatchSettings?.enabled === true && this.privateMutationSet?.has(id) === true;
+  }
+
+  private privateBallRadius(base = BASE_BALL_R): number {
+    return this.hasPrivateMutation('giant_ball') ? base * 1.6 : base;
+  }
 
   setDifficulty(value: AiDifficulty): void {
     this.aiDifficulty = parseDifficulty(value);
@@ -2454,6 +2490,7 @@ export class ArenaEngine {
 
   private isSuperfastMode(): boolean {
     return (
+      this.hasPrivateMutation('superfast_ball') ||
       this.arenaMode === 'superfast' ||
       this.arenaMode === 'supergiant' ||
       this.arenaMode === 'superfast_hoops' ||
@@ -2467,6 +2504,7 @@ export class ArenaEngine {
 
   private hasInfBoostMode(): boolean {
     return (
+      this.hasPrivateMutation('infinite_boost') ||
       isSportsMode(this.arenaMode) || isBatSport(this.arenaMode) || isMysteryMode(this.arenaMode) ||
       this.isTowerLikeMode() ||
       this.arenaMode === 'quad_chaos' ||
@@ -3782,6 +3820,216 @@ export class ArenaEngine {
     if (!this.ball) return;
     const s = this.ball.radius / BASE_BALL_R;
     this.ball.mesh.scale.setScalar(s);
+  }
+
+  private syncPrivateBallInstances(): void {
+    const instances = this.privateBallInstances;
+    if (!instances) return;
+    const active = this.privateMatchSettings.enabled ? Math.min(this.privateExtraBalls.length, this.privateMatchSettings.ballCount - 1) : 0;
+    instances.count = active;
+    for (let i = 0; i < active; i++) {
+      const ball = this.privateExtraBalls[i];
+      const d = this.privateBallDummy;
+      d.position.copy(ball.pos);
+      d.quaternion.setFromAxisAngle(ball.spinAxis, ball.spinSpeed);
+      d.scale.setScalar(ball.radius / BASE_BALL_R);
+      d.updateMatrix();
+      instances.setMatrixAt(i, d.matrix);
+    }
+    if (active > 0) instances.instanceMatrix.needsUpdate = true;
+  }
+
+  private resetPrivateExtraBalls(): void {
+    if (!this.privateBallInstances || !this.ball) return;
+    const active = this.privateMatchSettings.enabled ? Math.min(this.privateExtraBalls.length, this.privateMatchSettings.ballCount - 1) : 0;
+    const radius = this.privateBallRadius();
+    for (let i = 0; i < active; i++) {
+      const ball = this.privateExtraBalls[i];
+      const angle = i * 2.399963229728653;
+      const ring = 5.5 + Math.sqrt(i) * 2.05;
+      ball.radius = radius;
+      ball.pos.set(
+        THREE.MathUtils.clamp(this.ball.pos.x + Math.cos(angle) * ring, -this.arena.HALF_W + radius + 1, this.arena.HALF_W - radius - 1),
+        radius + 1.5 + (i % 5) * 1.35,
+        THREE.MathUtils.clamp(this.ball.pos.z + Math.sin(angle) * ring, -this.arena.HALF_L + radius + 1, this.arena.HALF_L - radius - 1),
+      );
+      ball.prevPos.copy(ball.pos);
+      ball.vel.set(Math.cos(angle) * (5 + (i % 4) * 1.5), 2 + (i % 3), Math.sin(angle) * (5 + (i % 5)));
+      ball.angVel.set(0, 0, 0);
+      ball.spinAxis.set(0, 1, 0);
+      ball.spinSpeed = 0;
+    }
+    this.syncPrivateBallInstances();
+  }
+
+  private scorePrivateExtraBall(team: TeamId, ball: PrivateExtraBall, points = 1): void {
+    if (team === 'blue') this.scoreBlue += points;
+    else this.scoreOrange += points;
+    this.callbacks.onGoalScored?.(team);
+    ball.pos.set(0, ball.radius + 1, 0);
+    ball.prevPos.copy(ball.pos);
+    ball.vel.set(0, 0, 0);
+    ball.angVel.set(0, 0, 0);
+  }
+
+  private collidePrivateBallWithCar(ball: PrivateExtraBall, car: CarState): void {
+    _diff.subVectors(ball.pos, car.pos);
+    const minDist = ball.radius + 2.2;
+    const dSq = _diff.lengthSq();
+    if (dSq >= minDist * minDist || dSq < 1e-6) return;
+    const d = Math.sqrt(dSq);
+    _n.copy(_diff).multiplyScalar(1 / d);
+    ball.pos.addScaledVector(_n, minDist - d + 0.02);
+    const relativeNormal = _v0.subVectors(ball.vel, car.vel).dot(_n);
+    if (relativeNormal < 0) ball.vel.addScaledVector(_n, -relativeNormal * 1.45);
+  }
+
+  private resolvePrivateBallPair(posA: THREE.Vector3, velA: THREE.Vector3, radiusA: number, posB: THREE.Vector3, velB: THREE.Vector3, radiusB: number, restitution: number): void {
+    _diff.subVectors(posB, posA);
+    const minDist = radiusA + radiusB;
+    const dSq = _diff.lengthSq();
+    if (dSq >= minDist * minDist || dSq < 1e-6) return;
+    const d = Math.sqrt(dSq);
+    _n.copy(_diff).multiplyScalar(1 / d);
+    const overlap = minDist - d + 0.01;
+    posA.addScaledVector(_n, -overlap * 0.5);
+    posB.addScaledVector(_n, overlap * 0.5);
+    const relativeNormal = _v0.subVectors(velB, velA).dot(_n);
+    if (relativeNormal < 0) {
+      const impulse = -(1 + Math.min(1.08, restitution)) * relativeNormal * 0.5;
+      velA.addScaledVector(_n, -impulse);
+      velB.addScaledVector(_n, impulse);
+    }
+  }
+
+  private checkPrivateExtraBallScore(ball: PrivateExtraBall): boolean {
+    if (this.phase !== 'play') return false;
+    if (this.isHoopMode()) {
+      if (ball.vel.y >= 0 || ball.pos.y >= ball.prevPos.y) return false;
+      const hoop = this.getHoopConfig();
+      const isTower = this.arenaMode === 'hoops_tower';
+      const floorGuess = isTower ? Math.floor((ball.prevPos.y - hoop.rimYBase) / hoop.stepY) : 0;
+      const floorStart = isTower ? Math.max(0, floorGuess - 1) : 0;
+      const floorEnd = isTower ? Math.min(TOWER_FLOORS - 1, floorGuess + 1) : 0;
+      for (let floor = floorStart; floor <= floorEnd; floor++) {
+        const planeY = hoop.rimYBase + floor * hoop.stepY - 0.5;
+        if (ball.prevPos.y < planeY || ball.pos.y >= planeY) continue;
+        const t = THREE.MathUtils.clamp((planeY - ball.prevPos.y) / (ball.pos.y - ball.prevPos.y || -1), 0, 1);
+        const x = ball.prevPos.x + (ball.pos.x - ball.prevPos.x) * t;
+        const z = ball.prevPos.z + (ball.pos.z - ball.prevPos.z) * t;
+        const clearR = hoop.rimR - hoop.tubeR;
+        if (Math.hypot(x, z + hoop.rimZAbs) < clearR) {
+          this.scorePrivateExtraBall('blue', ball, floor + 1);
+          return true;
+        }
+        if (Math.hypot(x, z - hoop.rimZAbs) < clearR) {
+          this.scorePrivateExtraBall('orange', ball, floor + 1);
+          return true;
+        }
+      }
+      return false;
+    }
+    if (isSportsMode(this.arenaMode) || isBatSport(this.arenaMode) || this.isGocarMode() || this.mysteryMatch?.closedGoals) return false;
+    const crossedEnd = Math.abs(ball.prevPos.z) < this.arena.HALF_L && Math.abs(ball.pos.z) >= this.arena.HALF_L;
+    if (!crossedEnd) return false;
+    const goalKey: TeamId = ball.pos.z < 0 ? 'orange' : 'blue';
+    const open = this.getEffectiveGoalOpen(goalKey);
+    const openY = this.arenaMode === 'tower' ? this.isTowerOpenY(ball.pos.y) : ball.pos.y < open.height;
+    if (Math.abs(ball.pos.x) >= open.halfW || !openY) return false;
+    this.scorePrivateExtraBall(ball.pos.z < 0 ? 'blue' : 'orange', ball, this.arenaMode === 'tower' ? Math.max(1, Math.floor(ball.pos.y / TOWER_TIER_STEP) + 1) : 1);
+    return true;
+  }
+
+  private updatePrivateExtraBalls(dt: number): void {
+    const instances = this.privateBallInstances;
+    if (!instances || !this.privateMatchSettings.enabled || this.privateMatchSettings.ballCount <= 1) return;
+    const count = Math.min(this.privateExtraBalls.length, this.privateMatchSettings.ballCount - 1);
+    const isTower = this.isTowerLikeMode();
+    const isPinball = this.isPinballMode();
+    const gravity = (this.arenaMode === 'volleycar' ? VOLLEY_GRAVITY : isPinball ? 8.8 : 17.5) * (this.hasPrivateMutation('moon_gravity') ? 0.32 : 1);
+    const drag = this.hasPrivateMutation('low_friction') ? -0.012 : isTower ? -0.025 : isPinball ? -0.018 : -0.07;
+    const restitution = this.hasPrivateMutation('super_bounce') ? 1.08 : isPinball ? 0.98 : isTower ? 0.9 : 0.85;
+    const maxSpeed = this.isSuperfastMode() ? Math.max(this.ballMaxSpeed, 240) : isPinball ? 220 : isTower ? TOWER_BALL_MAX_SPEED : BASE_BALL_MAX_SPEED;
+    const sampleStride = Math.max(1, Math.ceil(this.cars.length / 64));
+    const sampledCarCount = this.cars.length ? Math.ceil(this.cars.length / sampleStride) : 0;
+    for (let i = 0; i < count; i++) {
+      const ball = this.privateExtraBalls[i];
+      ball.radius = this.privateBallRadius();
+      const speed = ball.vel.length();
+      const steps = Math.min(5, Math.max(1, Math.ceil(speed * dt / Math.max(1, ball.radius * 0.75))));
+      const subDt = dt / steps;
+      for (let s = 0; s < steps; s++) {
+        ball.prevPos.copy(ball.pos);
+        ball.vel.y -= gravity * subDt;
+        ball.vel.multiplyScalar(Math.exp(drag * subDt));
+        if (ball.vel.length() > maxSpeed) ball.vel.setLength(maxSpeed);
+        ball.pos.addScaledVector(ball.vel, subDt);
+        if (this.checkPrivateExtraBallScore(ball)) break;
+        const col = this.resolveArenaCollision(ball.pos, ball.vel, ball.radius, restitution, false, true);
+        if (col.hitNormal && col.hitSpeed > 0) ball.angVel.addScaledVector(col.hitNormal, col.hitSpeed * 0.08);
+        if (this.arenaMode === 'car_bowling' && this.sportsWorld) {
+          const knocked = this.sportsWorld.knocked;
+          this.sportsWorld.collidePins(ball.pos, ball.vel, ball.radius);
+          if (this.sportsWorld.knocked !== knocked) {
+            this.sportsLaunched = true;
+            this.sportsShotTime = Math.max(this.sportsShotTime, 0.1);
+            this.sportsSettleTime = 0;
+          }
+        } else if (this.arenaMode === 'volleycar' && this.isSportsFfa()) {
+          this.sportsWorld?.collideVolleyFfaNet(ball.prevPos, ball.pos, ball.vel, ball.radius);
+        } else if (this.arenaMode === 'volleycar' || this.arenaMode === 'car_tennis') {
+          const reach = ball.radius + (this.arenaMode === 'car_tennis' ? 0.15 : 0.25);
+          if (Math.abs(ball.pos.z) < reach || Math.sign(ball.prevPos.z) !== Math.sign(ball.pos.z)) {
+            const side = ball.prevPos.z >= 0 ? 1 : -1;
+            const t = THREE.MathUtils.clamp((side * reach - ball.prevPos.z) / (ball.pos.z - ball.prevPos.z || 1), 0, 1);
+            const contactY = ball.prevPos.y + (ball.pos.y - ball.prevPos.y) * t;
+            const netHeight = this.arenaMode === 'car_tennis' ? TENNIS_NET_HEIGHT : VOLLEY_NET_HEIGHT;
+            if (contactY < netHeight + ball.radius) {
+              ball.pos.z = side * reach;
+              if (ball.vel.z * side < 0) ball.vel.z *= this.arenaMode === 'car_tennis' ? -0.4 : -0.55;
+            }
+          }
+        }
+        if (ball.pos.y < ball.radius) {
+          ball.pos.y = ball.radius;
+          if (ball.vel.y < 0) ball.vel.y = -ball.vel.y * restitution;
+        }
+        if (this.playerCar) this.collidePrivateBallWithCar(ball, this.playerCar);
+        for (let c = 0, tested = 0; c < this.cars.length && tested < sampledCarCount; c += sampleStride, tested++) {
+          const car = this.cars[c];
+          if (car !== this.playerCar) this.collidePrivateBallWithCar(ball, car);
+        }
+        if (this.pinballBumpers.length && !isSportsMode(this.arenaMode) && !isBatSport(this.arenaMode)) {
+          for (const bumper of this.pinballBumpers) {
+            _diff.subVectors(ball.pos, bumper.pos);
+            const minDist = ball.radius + bumper.radius;
+            const dSq = _diff.lengthSq();
+            if (dSq >= minDist * minDist || dSq < 1e-6) continue;
+            const d = Math.sqrt(dSq);
+            _n.copy(_diff).multiplyScalar(1 / d);
+            ball.pos.addScaledVector(_n, minDist - d + 0.02);
+            const vn = ball.vel.dot(_n);
+            if (vn < 0) ball.vel.addScaledVector(_n, -vn * 2.2);
+          }
+        }
+        const ang = ball.angVel.length();
+        if (ang > 1e-4) {
+          ball.spinAxis.copy(ball.angVel).divideScalar(ang);
+          ball.spinSpeed = (ball.spinSpeed + ang * subDt) % (Math.PI * 2);
+        }
+      }
+    }
+    if (this.phase === 'play') {
+      for (let i = 0; i < count; i++) {
+        const a = this.privateExtraBalls[i];
+        this.resolvePrivateBallPair(this.ball.pos, this.ball.vel, this.ball.radius, a.pos, a.vel, a.radius, restitution);
+        for (let j = i + 1; j < count; j++) {
+          const b = this.privateExtraBalls[j];
+          this.resolvePrivateBallPair(a.pos, a.vel, a.radius, b.pos, b.vel, b.radius, restitution);
+        }
+      }
+    }
+    this.syncPrivateBallInstances();
   }
 
   private resolveArenaCollision(
@@ -5511,9 +5759,10 @@ export class ArenaEngine {
       Math.max(1, Math.ceil((speed * dt) / maxStep)),
     );
     const sdt = dt / steps;
-    const ballGravity = this.mysteryMatch?.gravity ?? (this.arenaMode === 'volleycar' ? VOLLEY_GRAVITY : isPinball ? 8.8 : 17.5);
-    const ballDrag = isTower ? -0.025 : isPinball ? -0.018 : -0.07;
-    const ballRestitution = isPinball ? 0.98 : isTower ? 0.9 : 0.85;
+    const baseGravity = this.mysteryMatch?.gravity ?? (this.arenaMode === 'volleycar' ? VOLLEY_GRAVITY : isPinball ? 8.8 : 17.5);
+    const ballGravity = baseGravity * (this.hasPrivateMutation('moon_gravity') ? 0.32 : 1);
+    const ballDrag = this.hasPrivateMutation('low_friction') ? -0.012 : isTower ? -0.025 : isPinball ? -0.018 : -0.07;
+    const ballRestitution = this.hasPrivateMutation('super_bounce') ? 1.08 : isPinball ? 0.98 : isTower ? 0.9 : 0.85;
     const maxAngSpeed = superfast || isTower || isPinball ? 88 : 38;
     const modeMaxSpd = superfast
       ? this.ballMaxSpeed
@@ -6459,9 +6708,14 @@ export class ArenaEngine {
   }
 
   private resetKickoff(stayMenu = false): void {
-    if (isBatSport(this.arenaMode)) { this.resetBatSportsRally(stayMenu); return; }
+    if (isBatSport(this.arenaMode)) {
+      this.resetBatSportsRally(stayMenu);
+      this.resetPrivateExtraBalls();
+      return;
+    }
     if (isSportsMode(this.arenaMode)) {
       this.resetSportsRally(stayMenu);
+      this.resetPrivateExtraBalls();
       return;
     }
     this.mysteryMatch?.kickoff();
@@ -6488,7 +6742,9 @@ export class ArenaEngine {
       this.applyObject3DToBall(nextBall.root, nextBall.label);
     }
 
-    this.ball.radius = this.pendingBallRadius;
+    this.ball.radius = this.hasPrivateMutation('giant_ball')
+      ? Math.max(this.pendingBallRadius, BASE_BALL_R * 1.6)
+      : this.pendingBallRadius;
     this.syncBallScale();
     while (this.replayFrames.length > 0) {
       const old = this.replayFrames.pop();
@@ -6528,6 +6784,7 @@ export class ArenaEngine {
     this.ball.shadowRing.position.set(0, 0.09, 0);
     this.ball.shadowRing.scale.setScalar(this.ball.radius / BASE_BALL_R);
     this.ball.shadowRing.material.opacity = 0.55;
+    this.resetPrivateExtraBalls();
 
     if (this.isGocarMode() && this.gocarWorld) {
       this.gocarHolePowers = [];
@@ -6811,7 +7068,7 @@ export class ArenaEngine {
     this.clearEffects(); this.hideBanner(); this.hideLuckyToast();
     this.batSportsTime = this.batSportsPause = 0; this.batSportsLaunched = false;
     this.tennisContactLock = 0; this.tennisContactCar = -1;
-    this.ball.radius = BASE_BALL_R; this.pendingBallRadius = BASE_BALL_R; this.syncBallScale();
+    this.ball.radius = this.privateBallRadius(); this.pendingBallRadius = this.ball.radius; this.syncBallScale();
     if (this.pendingKickoffModel && !stayMenu) { const pending = this.pendingKickoffModel; this.pendingKickoffModel = null; this.applyObject3DToBall(pending.root, pending.label); }
     if (this.arenaMode === 'car_tennis') {
       this.tennisGame.resetRally();
@@ -7107,7 +7364,7 @@ export class ArenaEngine {
     this.sportsLaunched = false;
     this.jumpBuffered = false;
     this.playElapsed = 0;
-    this.ball.radius = BASE_BALL_R; this.pendingBallRadius = BASE_BALL_R;
+    this.ball.radius = this.privateBallRadius(); this.pendingBallRadius = this.ball.radius;
     this.syncBallScale();
     this.ball.vel.set(0, 0, 0); this.ball.angVel.set(0, 0, 0);
     this.ball.lastTouchTeam = null; this.ball.lastTouchName = '';
@@ -9594,6 +9851,7 @@ export class ArenaEngine {
       }
     }
 
+    if (this.phase === 'play') this.updatePrivateExtraBalls(simDt);
     this.blueNet?.step(simDt, this.ball, this.cars);
     this.orangeNet?.step(simDt, this.ball, this.cars);
     this.hoopsNet?.step(simDt, this.ball, this.cars);
@@ -11062,6 +11320,27 @@ export class ArenaEngine {
         customModel: null,
         shadowRing,
       };
+      const privateBallInstances = new THREE.InstancedMesh(defaultSphere.geometry, defaultSphere.material, PRIVATE_MATCH_MAX_BALLS - 1);
+      privateBallInstances.name = 'PRIVATE-MATCH-EXTRA-BALLS';
+      privateBallInstances.count = 0;
+      privateBallInstances.frustumCulled = false;
+      privateBallInstances.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      for (let i = 0; i < PRIVATE_MATCH_MAX_BALLS - 1; i++) {
+        privateBallInstances.setColorAt(i, new THREE.Color().setHSL((i * 0.61803398875) % 1, 0.72, 0.62));
+      }
+      if (privateBallInstances.instanceColor) privateBallInstances.instanceColor.needsUpdate = true;
+      this.privateBallInstances = privateBallInstances;
+      this.scene.add(privateBallInstances);
+      this.privateExtraBalls = Array.from({ length: PRIVATE_MATCH_MAX_BALLS - 1 }, (_, index) => ({
+        pos: new THREE.Vector3(),
+        prevPos: new THREE.Vector3(),
+        vel: new THREE.Vector3(),
+        angVel: new THREE.Vector3(),
+        radius: BASE_BALL_R,
+        spinAxis: new THREE.Vector3(0, 1, 0),
+        spinSpeed: 0,
+      }));
+      this.resetPrivateExtraBalls();
 
       this.shardGeo = new THREE.OctahedronGeometry(0.6, 0);
       this.sparkGeo = new THREE.SphereGeometry(0.45, 8, 8);
