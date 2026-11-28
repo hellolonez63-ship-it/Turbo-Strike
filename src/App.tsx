@@ -1,6 +1,7 @@
 import { type User } from 'firebase/auth';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArenaMusicPlayer } from './components/ArenaMusicPlayer';
+import { MenuVersion } from './components/MenuVersion';
 import { ArenaEngine } from './game/arenaEngine';
 import { applyCustomFontFiles, resetCustomFonts } from './game/assetLoader';
 import { CAR_CATALOG } from './game/carModels';
@@ -1966,6 +1967,8 @@ export default function App() {
           </div>
         </div>
       )}
+
+      <MenuVersion visible={menuOpen && !matchResult} />
 
       {/* Persistent Arena Music Player (CHECK THE SNAILS FUNK - prodMXko) */}
       <ArenaMusicPlayer
