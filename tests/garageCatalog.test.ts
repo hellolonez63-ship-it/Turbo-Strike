@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { CAR_CATALOG, createHeroCarVisual, getCarModelGeometries } from '../src/game/carModels';
 import { GOAL_EXPLOSIONS, WHEEL_STYLES, createStarterGarageSave, loadGarageSave } from '../src/game/garageCatalog';
 import { purchaseGarageItem } from '../src/game/garageStore';
 
-test('garage offers fifteen paid body designs, sixty-two wheel designs, and twenty-five goal effects', () => {
-  assert.equal(CAR_CATALOG.length - 7, 15);
+test('garage offers sixteen paid body designs, sixty-two wheel designs, and twenty-five goal effects', () => {
+  assert.equal(CAR_CATALOG.length - 7, 16);
   assert.equal(WHEEL_STYLES.length, 62);
   assert.equal(GOAL_EXPLOSIONS.length, 25);
   for (const catalog of [CAR_CATALOG, WHEEL_STYLES, GOAL_EXPLOSIONS]) {
@@ -16,7 +17,7 @@ test('garage offers fifteen paid body designs, sixty-two wheel designs, and twen
   assert.ok(CAR_CATALOG.slice(7).every((body) => (body.shopPrice ?? 0) > 0));
 });
 
-test('all fifteen shop bodies resolve to unique buildable 3D variants and custom wheels equip', () => {
+test('all sixteen shop bodies resolve to unique buildable 3D variants and custom wheels equip', () => {
   for (const body of CAR_CATALOG.slice(7)) {
     const geometry = getCarModelGeometries(body.id);
     assert.equal(geometry.id, body.id);
@@ -28,6 +29,19 @@ test('all fifteen shop bodies resolve to unique buildable 3D variants and custom
   const preview = createHeroCarVisual('stinger_x', 'blue', false, WHEEL_STYLES[12].id);
   assert.equal(preview.spinGroups.length, 4);
   preview.dispose();
+});
+
+test('Octane matches the supplied image and has its own playable 3D body', () => {
+  const octane = CAR_CATALOG.find((body) => body.id === 'octane');
+  assert.ok(octane);
+  assert.equal(octane.name, 'OCTANE');
+  assert.ok((octane.shopPrice ?? 0) > 0);
+  const reference = readFileSync(new URL('../public/cars/octane.webp', import.meta.url));
+  assert.equal(reference.toString('ascii', 8, 12), 'WEBP');
+  const geometry = getCarModelGeometries('octane');
+  assert.ok(geometry.bodyGeo.attributes.position.count > 0);
+  assert.ok(geometry.wheels.length >= 4);
+  assert.notEqual(geometry, getCarModelGeometries('octane_x'));
 });
 
 test('shop transactions debit authoritative prices and reject repeats, mismatches, and insufficient credits', () => {

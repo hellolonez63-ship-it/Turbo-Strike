@@ -134,7 +134,7 @@ export function GarageWorkshop({ save, mode = 'garage', onBuy, onEquipBody, onEq
             setSelectedKey(`${item.category}:${item.id}`);
             if (item.category === 'body') onPreviewBody(item.id as CarModelId);
           }}>
-          <Artwork item={item} photo={item.category === 'body' ? bodyPhotos[item.id] : undefined} wheelPhoto={item.category === 'wheel' ? wheelPhotos[item.id] : undefined} />
+          <Artwork item={item} photo={item.category === 'body' ? item.id === 'octane' ? '/cars/octane.webp' : bodyPhotos[item.id] : undefined} wheelPhoto={item.category === 'wheel' ? wheelPhotos[item.id] : undefined} />
           <span className="garage-item-copy"><strong>{item.name}</strong><small>{item.tier}</small></span>
           {item.equipped ? <span className="garage-owned-mark"><Check size={11} /> ON CAR</span>
             : item.owned ? <span className="garage-owned-mark">OWNED</span>
@@ -146,7 +146,7 @@ export function GarageWorkshop({ save, mode = 'garage', onBuy, onEquipBody, onEq
       <aside className="garage-item-detail" aria-live="polite">
         {activeItem ? <>
           <div className="garage-detail-art" style={{ '--item-color': activeItem.color } as React.CSSProperties}>
-            <Artwork item={activeItem} large photo={bodyPhotos[activeItem.id]} wheelPhoto={wheelPhotos[activeItem.id]} />
+            <Artwork item={activeItem} large photo={activeItem.id === 'octane' ? '/cars/octane.webp' : bodyPhotos[activeItem.id]} wheelPhoto={wheelPhotos[activeItem.id]} />
             <span>{activeItem.category === 'body' ? 'BODY PREVIEW' : activeItem.category === 'wheel' ? 'RIM PREVIEW' : 'EFFECT PREVIEW'}</span>
           </div>
           <div className="garage-detail-copy">
@@ -169,7 +169,7 @@ export function GarageWorkshop({ save, mode = 'garage', onBuy, onEquipBody, onEq
 
 function Artwork({ item, large = false, photo, wheelPhoto }: { item: StoreItem; large?: boolean; photo?: string; wheelPhoto?: string }) {
   if (item.category === 'body') return photo
-    ? <span className={`garage-art-photo ${large ? 'is-large' : ''}`}><img src={photo} alt={`3D studio render of ${item.name}`} loading="lazy" decoding="async" /></span>
+    ? <span className={`garage-art-photo ${item.id === 'octane' ? 'garage-art-octane' : ''} ${large ? 'is-large' : ''}`}><img src={photo} alt={`3D studio render of ${item.name}`} loading="lazy" decoding="async" /></span>
     : <span className={`garage-art-photo is-rendering ${large ? 'is-large' : ''}`} role="img" aria-label={`Rendering ${item.name} from the live 3D car model`}><small>LIVE 3D RENDER</small><i /></span>;
   if (item.category === 'wheel') return wheelPhoto
     ? <span className={`garage-art-photo garage-art-wheel-photo ${large ? 'is-large' : ''}`}><img src={wheelPhoto} alt={`3D studio photograph of ${item.name} wheel`} loading="lazy" decoding="async" /></span>

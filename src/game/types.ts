@@ -76,7 +76,8 @@ export type CarModelId =
   | 'solaris_lm'
   | 'nightfall'
   | 'atlas_xr'
-  | 'pulse_interceptor';
+  | 'pulse_interceptor'
+  | 'octane';
 
 export const BASE_BALL_R = 3.1;
 export const GOCAR_HOLES = 20;
