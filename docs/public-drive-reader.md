@@ -6,7 +6,13 @@ https://drive.google.com/drive/folders/1f6b8UQS_PsVeE910exIAwy15oEmFJbP4
 
 Supported layouts include `converted_glb/<ball name>/<model>.glb`, models directly inside a shared folder, a shared parent containing `converted_glb`, and nested model/texture folders. Existing saved folder overrides are preserved.
 
-## Direct browser access (recommended when the server cannot reach Drive)
+## Cloudflare Pages backend (default, no new key required)
+
+The current deployment uses same-origin Cloudflare Pages Functions for public
+folder listing and model downloads. See [Cloudflare setup and verification](cloudflare-deployment.md).
+No Google Cloud setup or new API key is needed for that path.
+
+## Optional direct browser access (alternative only)
 
 1. In Google Cloud, enable **Google Drive API** for the project that will own the API key.
 2. Create a browser API key. Restrict its API access to **Google Drive API** and its HTTP referrers to the deployed site and the preview hosts you actually use.

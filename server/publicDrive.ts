@@ -375,20 +375,23 @@ export async function openPublicDriveFile(
         throw new Error('EMPTY_DOWNLOAD');
       }
       const contentType = response.headers.get('content-type') || 'application/octet-stream';
-      const head = Buffer.from(first.value.subarray(0, 256)).toString('utf8').trimStart().toLowerCase();
+      const head = new TextDecoder().decode(first.value.subarray(0, 256)).trimStart().toLowerCase();
       if (contentType.toLowerCase().includes('text/html') || /^(<!doctype html|<html|<head)/.test(head)) {
         // Keep only a bounded confirmation page, never an entire model in memory.
-        const chunks = [Buffer.from(first.value.subarray(0, 65536))];
+        const chunks = [first.value.subarray(0, 65536)];
         let length = chunks[0].length;
         try {
           while (length < 65536) {
             const chunk = await reader.read();
             if (chunk.done) break;
-            const part = Buffer.from(chunk.value.subarray(0, 65536 - length));
+            const part = chunk.value.subarray(0, 65536 - length);
             chunks.push(part); length += part.length;
           }
         } finally { await reader.cancel(); }
-        const html = Buffer.concat(chunks).toString('utf8');
+        const page = new Uint8Array(length);
+        let offset = 0;
+        for (const chunk of chunks) { page.set(chunk, offset); offset += chunk.length; }
+        const html = new TextDecoder().decode(page);
         if (/download quota|too many users|quota exceeded/i.test(html)) throw new Error('RATE_LIMITED');
         if (/<title>\s*Sign in|id=["']gaia_loginform/i.test(html)) throw new Error('PRIVATE_FILE');
         const confirmUrl = buildConfirmDownloadUrlFromHtml(html, fileId);

@@ -1,4 +1,8 @@
-# Deploying the game with its public Google Drive backend
+# Legacy Netlify deployment
+
+**Current hosting is Cloudflare Pages.** See
+[Cloudflare frontend + backend deployment](cloudflare-deployment.md) for the active
+configuration. These Netlify instructions are retained only for compatibility.
 
 A `dist`-only Netlify Drop deployment cannot run `server.ts`. A request to
 `/api/public-drive/folder` will either return the host's 404 or an HTML SPA page,
