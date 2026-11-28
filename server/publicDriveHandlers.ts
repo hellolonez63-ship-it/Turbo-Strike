@@ -40,7 +40,7 @@ function driveError(error: unknown): Response {
   return json({ code: 'DRIVE_UPSTREAM_FAILED', error: 'The game backend could not read Google Drive. The link may still be valid; check hosting connectivity and Google access limits.' }, 502);
 }
 
-/** Shared by local Express hosting and Netlify's native streaming functions. */
+/** Shared by Cloudflare Pages Functions, local Express and the legacy Netlify adapter. */
 export function createPublicDriveHandlers(
   services: Services = { listFolder: listPublicDriveFolder, openFile: openPublicDriveFile },
   maxFileBytes = Infinity,

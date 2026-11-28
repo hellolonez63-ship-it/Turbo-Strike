@@ -1,7 +1,7 @@
 {
   "name": "react-example",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.5.1",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
@@ -13,7 +13,10 @@
     "test": "node --import tsx --test tests/*.test.ts",
     "bench:gocar-spawner": "tsx tests/benchmarkGocarSpawner.ts",
     "bench:gocar-routes": "tsx tests/benchmarkGocarRoutes.ts",
-    "bench:gocar-transforms": "tsx tests/benchmarkGocarTransforms.ts"
+    "bench:gocar-transforms": "tsx tests/benchmarkGocarTransforms.ts",
+    "cf:build": "wrangler pages functions build --outdir=.cache/cloudflare",
+    "cf:dev": "wrangler pages dev dist --ip 0.0.0.0 --port 8788",
+    "cf:test": "npm run cf:build && node tests/cloudflareRuntime.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -31,14 +34,16 @@
     "vite": "^8.3.0"
   },
   "devDependencies": {
+    "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.25.0",
+    "miniflare": "^5.20261127.0-beta",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
-    "@types/express": "^4.17.21"
+    "wrangler": "^4.169.0"
   }
 }

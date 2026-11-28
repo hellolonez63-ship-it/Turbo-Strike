@@ -64,16 +64,16 @@ export class PublicDriveClient {
     const isHtml = (res.headers.get('content-type') ?? '').toLowerCase().includes('text/html');
     if (isHtml) {
       await res.body?.cancel();
-      throw new Error('The public Drive backend is missing: the host returned a website page instead of API data. Deploy the Netlify Functions through a Git-based build; uploading only dist with Drop does not include them.');
+      throw new Error('The public Drive backend is missing: the host returned a website page instead of API data. Deploy the Cloudflare Pages Functions from this repository through a Git-based build; uploading only static dist files does not include the backend.');
     }
     if (res.ok) return;
     let message = res.status === 404
-      ? 'The public Drive backend route was not found (404). Redeploy with the Netlify Functions included.'
+      ? 'The public Drive backend route was not found (404). Redeploy with the Cloudflare Pages Functions included.'
       : `Public Drive ${action} request failed (${res.status})`;
     try {
       const body = await res.json() as { error?: string; code?: string };
       if (body.code === 'API_NOT_FOUND') {
-        message = 'The public Drive backend route is missing. Deploy the Netlify Functions, not just the static dist folder.';
+        message = 'The public Drive backend route is missing. Deploy the Cloudflare Pages Functions, not just the static dist folder.';
       } else if (body.error) message = body.error;
     } catch { /* Non-JSON errors from the host are not Google Drive access errors. */ }
     throw new Error(message);
