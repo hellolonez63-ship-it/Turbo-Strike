@@ -1,42 +1,30 @@
 Hello! This is a Project called "Turbo Strike" With the help of arena ai, we are creating a 1 to 1 replica of rocket league!
-# ⚡ Turbo-Strike
+# 🚗⚽ TURBO STRIKE 3D — Rocket Arena
 
-**Turbo-Strike** is a high-speed, browser-based action game built with modern web technologies. Designed for instant playability and smooth frame rates, it delivers responsive controls and fast-paced combat directly in the browser with zero downloads required.
+**TURBO STRIKE 3D — Rocket Arena** is an adrenaline-fueled, 3D browser-based vehicular soccer and rocket arena game. Boost, drift, and launch into aerial stunts to outmaneuver opponents and score goals—playable instantly in your web browser with zero downloads required.
 
-🔗 **Play Live:** [Turbo-Strike.hellolonez63.workers.dev]
+🔗 **Play Online Now:**(Turbo-Strike.hellolonez63.workers.dev)
 
 ---
 
 ## 🎮 Key Features
-* **Fast-Paced Gameplay:** High-speed action and responsive movement mechanics tuned for precision.
-* **Instant Browser Play:** Lightweight architecture built for quick loading and smooth performance across desktop and mobile browsers.
-* **Modern UI & Visuals:** Clean, sharp interface and dynamic visual effects powered by Tailwind CSS.
+* **3D Rocket Arena Action:** High-speed vehicular combat and arcade car-soccer physics set in a 3D stadium environment.
+* **Custom Vehicles & Ball Physics:** Responsive boost, jump, and drift mechanics paired with dynamic ball momentum.
+* **Instant Browser Play:** Optimized for fast loading and smooth 3D performance directly in desktop and mobile browsers.
 
-## 🛠️ Tech Stack
-* **Frontend Framework:** React
-* **Build Tool:** Vite
-* **Styling:** Tailwind CSS
-* **Deployment:** Cloudflare Pages
+## 💻 How to Play Locally (Offline / Download)
+If you want to run the game directly from your own computer without using Git commands:
 
-## 🚀 Getting Started (Local Development)
+1. Click the green **`<> Code`** button at the top of this page and select **Download ZIP**.
+2. Extract the downloaded ZIP folder to your computer.
+3. Open the folder and run it locally using a local server (such as **VS Code Live Server**, `npx serve`, or `npm install && npm run dev`).
 
-To run **Turbo-Strike** locally on your machine:
+*(Note: Because modern browsers block 3D modules and assets when opening `index.html` directly via `file://`, running a local server is required for 3D graphics to load properly.)*
 
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com<your-username>/Turbo-Strike.git
-   cd Turbo-Strike
-   ```
-
-2. **Install dependencies:**
-   ```bash
-   npm install
-   ```
-
-3. **Start the development server:**
-   ```bash
-   npm run dev
-   ```
+## 🛠️ Built With
+* **3D Graphics & Physics:** WebGL / Three.js
+* **Frontend:** React, Vite, Tailwind CSS
+* **Hosting:** Cloudflare Workers
 
 ## 📄 License
 This project is licensed under the MIT License.
