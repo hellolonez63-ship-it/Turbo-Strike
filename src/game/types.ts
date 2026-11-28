@@ -43,6 +43,11 @@ export type ArenaMode =
   | 'hyper_pinball'
   | 'car_bowling'
   | 'volleycar'
+  | 'mystery_rift'
+  | 'mystery_storm'
+  | 'mystery_circuit'
+  | 'mystery_crown'
+  | 'mystery_tide'
   | 'gocar';
 export type GamePhase = 'menu' | 'countdown' | 'play' | 'goal' | 'replay' | 'over';
 export type TeamId = 'blue' | 'orange';
@@ -386,6 +391,7 @@ export interface SportsHud {
   standings?: SportsStanding[];
   winnerIds?: number[];
   servingName?: string;
+  playerPaused?: boolean;
   bowling?: {
     frame: number;
     roll: number;
@@ -415,4 +421,5 @@ export interface HudSnapshot {
   webglError: string | null;
   gocar?: GocarHudState | null;
   sports?: SportsHud | null;
+  mystery?: import('./mysteryModes').MysteryHud | null;
 }

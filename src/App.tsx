@@ -4,6 +4,8 @@ import { ArenaMusicPlayer } from './components/ArenaMusicPlayer';
 import { MenuVersion } from './components/MenuVersion';
 import { SportsStandings } from './components/SportsStandings';
 import { SportsScoreboard } from './components/SportsScoreboard';
+import { MysteryHud } from './components/MysteryHud';
+import { isMysteryMode, MYSTERY_MODES } from './game/mysteryModes';
 import { isSportsMode } from './game/sportsWorld';
 import { ArenaEngine } from './game/arenaEngine';
 import { applyCustomFontFiles, resetCustomFonts } from './game/assetLoader';
@@ -143,6 +145,11 @@ const ARENA_MODES: Array<{
     activeClass: 'border-cyan-300 bg-cyan-500/20 text-white',
     tagActiveClass: 'bg-cyan-500/30 text-cyan-200',
   },
+  ...MYSTERY_MODES.map((id, i) => ({
+    id, name: `MYSTERY ${i + 1}`,
+    sub: 'Secret rules revealed when you play · 1v1, 2v2 & all team sizes · Event-driven Drive balls',
+    tag: 'SURPRISE', activeClass: 'border-violet-300 bg-violet-500/25 text-white', tagActiveClass: 'bg-violet-500/35 text-violet-200',
+  })),
   {
     id: 'car_bowling',
     name: 'CAR BOWLING',
@@ -187,6 +194,7 @@ function formatClock(timeLeft: number, overtime: boolean): string {
 }
 
 function getArenaButtonLabel(mode: ArenaMode): string {
+  if (isMysteryMode(mode)) return `Arena: Mystery ${MYSTERY_MODES.indexOf(mode) + 1}`;
   switch (mode) {
     case 'superfast':
       return 'Arena: Superfast';
@@ -456,6 +464,28 @@ export default function App() {
     const container = mountRef.current;
     if (!container) return;
 
+    let rotatingBall = false;
+    const rotateDriveBall = (reason: string) => {
+      const inventory = driveInventoryRef.current;
+      const instance = engineRef.current;
+      if (!inventory.length || !instance || rotatingBall) return;
+      const epoch = instance.getBallRotationEpoch();
+      rotatingBall = true;
+      void (async () => {
+        try {
+          const isPublic = driveModeRef.current === 'public';
+          const token = isPublic ? null : await getAccessToken();
+          if (!isPublic && !token) return;
+          const nextBall = await pickRandomBallFromInventory(token, inventory, selectedDriveBallIdRef.current ?? undefined);
+          if (!nextBall || engineRef.current !== instance || instance.getBallRotationEpoch() !== epoch) return;
+          setSelectedDriveBallId(nextBall.id);
+          setDriveStatus(`${reason} · Ball rotation (${inventory.length} inventory): ${nextBall.folderName}/${nextBall.name}`);
+          await instance.preloadDriveBallForKickoff(nextBall, token, epoch);
+        } catch { /* Keep the playable current ball when an inventory request fails. */ }
+        finally { rotatingBall = false; }
+      })();
+    };
+
     const engine = new ArenaEngine(
       container,
       {
@@ -475,27 +505,8 @@ export default function App() {
           setMatchResult(null);
           setMenuOpen(true);
         },
-        onGoalScored: () => {
-          const inventory = driveInventoryRef.current;
-          if (!inventory.length) return;
-          void (async () => {
-            const isPublic = driveModeRef.current === 'public';
-            const token = isPublic ? null : await getAccessToken();
-            if (!isPublic && !token) return;
-            const nextBall = await pickRandomBallFromInventory(
-              token,
-              inventory,
-              selectedDriveBallIdRef.current ?? undefined,
-            );
-            if (nextBall && engineRef.current) {
-              setSelectedDriveBallId(nextBall.id);
-              setDriveStatus(
-                `Ball rotation (${inventory.length} inventory): ${nextBall.folderName}/${nextBall.name}`,
-              );
-              await engineRef.current.preloadDriveBallForKickoff(nextBall, token);
-            }
-          })();
-        },
+        onGoalScored: () => rotateDriveBall('POINT'),
+        onBallEvent: (event) => rotateDriveBall(event),
       },
       (action) => {
         if (action === 'hideUi') setUiHidden((prev) => !prev);
@@ -661,7 +672,7 @@ export default function App() {
         driveInventoryRef.current = inventory;
         setDriveBalls(balls);
         setDriveStatus(
-          `Loaded ${balls.length} public balls · ${inventory.length} in inventory (rotates after goals, bowling rolls & volley points)`,
+          `Loaded ${balls.length} public balls · ${inventory.length} in inventory (rotates after goals, mystery events, bowling rolls & volley points)`,
         );
         engineRef.current?.setGocarDrivePool(balls, inventory, null);
         if (balls.length > 0 && engineRef.current) {
@@ -723,7 +734,7 @@ export default function App() {
       driveInventoryRef.current = inventory;
       setDriveBalls(balls);
       setDriveStatus(
-        `Picked ${balls.length} balls · ${inventory.length} in inventory (rotates after goals, bowling rolls & volley points)`,
+        `Picked ${balls.length} balls · ${inventory.length} in inventory (rotates after goals, mystery events, bowling rolls & volley points)`,
       );
       engineRef.current?.setGocarDrivePool(balls, inventory, token);
       if (balls.length > 0 && engineRef.current) {
@@ -879,7 +890,7 @@ export default function App() {
           <div className={`flex items-start justify-center ${hud.sports ? 'pt-14 md:pt-0' : ''}`}>
             {hud.sports ? (
               <SportsScoreboard sports={hud.sports} blue={hud.scoreBlue} orange={hud.scoreOrange}
-                onMenu={() => engineRef.current?.openMenu()} onReset={() => engineRef.current?.resetMatch()} />
+                onMenu={() => engineRef.current?.openMenu()} onReset={() => engineRef.current?.resetMatch()} onExit={() => engineRef.current?.exitToMenu()} />
             ) : hud.gocar ? (
               <div className="flex items-center overflow-hidden rounded-xl border border-emerald-400/35 bg-[#0a131c]/92 shadow-2xl">
                 <div className="font-display flex items-center gap-3 border-r-2 border-emerald-400/45 bg-gradient-to-br from-emerald-500/35 to-teal-900/30 px-4 py-2 text-emerald-200">
@@ -958,6 +969,8 @@ export default function App() {
               </div>
             )}
           </div>
+
+          {!uiHidden && hud.mystery && <MysteryHud state={hud.mystery} />}
 
           {/* GOCAR Active Powers Strip (Clean, Horizontal Scroll, Never Clutters Screen) */}
           {!uiHidden && hud.gocar && (

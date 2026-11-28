@@ -1,4 +1,4 @@
-# Car Bowling and Volleycar — v0.3.0
+# Car Bowling and Volleycar — v0.4.0
 
 Select either mode in **Arena Mode**, choose **Sports Format**, then press **Play**.
 Both default to **11-player free-for-all: you + 10 AI rivals**, with individual
@@ -39,8 +39,13 @@ backend routes, or upstream outages, and does not bundle the Drive collection.
 - The match waits for **all eleven** scorecards to finish. If you finish first,
   rivals continue; final results show all eleven contestants, not team totals.
 - Rival cars cannot enter another lane, and player resets do not reset AI racks.
-  Common countdowns pause deliveries; rivals otherwise continue during your
-  roll celebrations and while waiting for your completed scorecard.
+  Rivals continue during your countdowns, celebrations, and personal pauses.
+- **M / Pause My Lane** freezes only your car, ball, pins, shot clock, and current
+  countdown/celebration timer. AI lanes keep running and standings keep updating.
+  **M / Resume My Lane** continues your exact delivery without rebuilding racks.
+  **Exit Match** explicitly abandons the championship and opens the menu; **R**
+  restarts everyone. This is local simulation: a browser suspending a background
+  tab can still throttle the whole game.
 
 ### Shared bowling rules (also used by Solo Bowling)
 
@@ -85,12 +90,13 @@ backend routes, or upstream outages, and does not bundle the Drive collection.
   high shots cross. Wall rebounds remain live; there is no three-touch limit.
 - The 45-second rally safety clock awards a point against the last-touch side.
 
-Both formats are arcade variants, not strict regulation volleyball. **M** opens
-the menu and **R** restarts the entire match; both controls are in the scoreboard.
+Both formats are arcade variants, not strict regulation volleyball. In Volleycar
+and solo bowling, **M** opens the menu. In 11-player bowling, **M** toggles your
+personal lane pause. **R** restarts the entire match; controls are in the scoreboard.
 
 ## Validation
 
-`npm test`, `npm run lint`, and `npm run build` must pass. The 89 tests include:
+`npm test`, `npm run lint`, and `npm run build` must pass. The regression suite includes:
 standard bowling/fill-ball scoring; independent 11-lane racks, gutters and moving
 pins; physical rival deliveries through ten frames; all eleven sector constraints;
 swept radial/hub nets; FFA scoring, faults, service, deuce and duplicate-point

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isMysteryMode, MYSTERY_MODES, MysteryMatch, MysteryWorld, type MysteryEvent } from './mysteryModes';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { DDSLoader } from 'three/examples/jsm/loaders/DDSLoader.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -106,6 +107,7 @@ export interface EngineCallbacks {
   onMatchEnd: (scoreBlue: number, scoreOrange: number) => void;
   onMenuOpened: () => void;
   onGoalScored?: (team: TeamId) => void;
+  onBallEvent?: (event: string) => void;
 }
 
 // Pre-allocated math helpers to keep the per-frame loop free of GC churn
@@ -271,6 +273,9 @@ export class ArenaEngine {
 
   private gameMode: TeamSize = '1v1';
   private arenaMode: ArenaMode = 'normal';
+  private mysteryMatch: MysteryMatch | null = null;
+  private mysteryWorld: MysteryWorld | null = null;
+  private sportsPlayerPaused = false;
   private sportsWorld: SportsWorld | null = null;
   private bowlingGame = new BowlingGame();
   private sportsPause = 0;
@@ -365,6 +370,7 @@ export class ArenaEngine {
   private pendingQuadGrowthCount = 0;
   private pendingBallRadius = BASE_BALL_R;
   private pendingKickoffModel: { root: THREE.Object3D; label: string } | null = null;
+  private ballRotationEpoch = 0;
   private kickoffBallSeq = 0;
 
   private isSoftwareGl = false;
@@ -640,6 +646,10 @@ export class ArenaEngine {
   setArenaMode(mode: ArenaMode, resetIfPlaying = false): void {
     const wasSports = isSportsMode(this.arenaMode);
     this.arenaMode = mode;
+    this.ballRotationEpoch++;
+    this.sportsPlayerPaused = false;
+    this.kickoffBallSeq++;
+    this.clearPendingKickoffModel();
     if (isSportsMode(mode) && !wasSports) this.gameMode = '11p';
     else if (!isSportsMode(mode) && this.gameMode === '11p') this.gameMode = '1v1';
     if (mode === 'gocar') {
@@ -669,6 +679,7 @@ export class ArenaEngine {
     if (this.engineReady) {
       this.applyGoalDimensions(true);
       if (resetIfPlaying) {
+        this.setupRoster(false);
         this.resetMatch();
       } else {
         this.timeLeft = MATCH_DURATION;
@@ -693,6 +704,7 @@ export class ArenaEngine {
       'superfast_hoops',
       'quad_chaos',
       'hyper_pinball',
+      ...MYSTERY_MODES,
       'car_bowling',
       'volleycar',
       'gocar',
@@ -759,6 +771,10 @@ export class ArenaEngine {
   resetMatch(): void {
     this.sound.init();
     if (!this.engineReady) return;
+    this.sportsPlayerPaused = false;
+    this.hideBanner();
+    this.ballRotationEpoch++; this.kickoffBallSeq++; this.clearPendingKickoffModel();
+    if (isMysteryMode(this.arenaMode)) this.mysteryMatch = new MysteryMatch(this.arenaMode);
     if (isSportsMode(this.arenaMode)) {
       this.bowlingGame = new BowlingGame();
       this.sportsFfaScores.fill(0);
@@ -809,7 +825,16 @@ export class ArenaEngine {
     this.emitHudSnapshot(true);
   }
 
-  openMenu(): void {
+  openMenu(forceExit = false): void {
+    if (!forceExit && this.matchRunning && this.arenaMode === 'car_bowling' && this.isSportsFfa() && (this.phase === 'play' || this.phase === 'countdown')) {
+      this.sportsPlayerPaused = !this.sportsPlayerPaused;
+      this.keys = {}; this.jumpBuffered = false;
+      this.sound.setBoost(false); this.hideBanner();
+      this.emitHudSnapshot(true);
+      return;
+    }
+    this.sportsPlayerPaused = false;
+    this.ballRotationEpoch++; this.kickoffBallSeq++; this.clearPendingKickoffModel();
     this.matchRunning = false;
     this.phase = 'menu';
     this.lastTowerScoredFloor = 0;
@@ -828,6 +853,8 @@ export class ArenaEngine {
     this.callbacks.onMenuOpened();
     this.emitHudSnapshot(true);
   }
+
+  exitToMenu(): void { this.openMenu(true); }
 
   skipReplay(): void {
     if (this.phase === 'replay') {
@@ -1764,15 +1791,18 @@ export class ArenaEngine {
     }
   }
 
+  getBallRotationEpoch(): number { return this.ballRotationEpoch; }
+
   async preloadDriveBallForKickoff(
     picked: DrivePickedBall,
     accessToken?: string | null,
+    expectedEpoch = this.ballRotationEpoch,
   ): Promise<void> {
-    if (!this.engineReady || this.disposed) return;
+    if (!this.engineReady || this.disposed || expectedEpoch !== this.ballRotationEpoch) return;
     const seq = ++this.kickoffBallSeq;
     try {
       const built = await this.buildDriveBallModel(picked, accessToken);
-      if (this.disposed || seq !== this.kickoffBallSeq) {
+      if (this.disposed || seq !== this.kickoffBallSeq || expectedEpoch !== this.ballRotationEpoch) {
         this.disposeObject3D(built.root);
         return;
       }
@@ -2371,7 +2401,7 @@ export class ArenaEngine {
 
   private hasInfBoostMode(): boolean {
     return (
-      isSportsMode(this.arenaMode) ||
+      isSportsMode(this.arenaMode) || isMysteryMode(this.arenaMode) ||
       this.isTowerLikeMode() ||
       this.arenaMode === 'quad_chaos' ||
       (this.isGocarMode() &&
@@ -2589,6 +2619,14 @@ export class ArenaEngine {
   }
 
   private applyGoalDimensions(forceShellRebuild = false): void {
+    if (this.mysteryWorld && this.mysteryWorld.mode !== this.arenaMode) {
+      this.mysteryWorld.dispose(); this.mysteryWorld = null; this.mysteryMatch = null;
+    }
+    if (isMysteryMode(this.arenaMode) && !this.mysteryWorld) {
+      this.mysteryMatch = new MysteryMatch(this.arenaMode);
+      this.mysteryWorld = new MysteryWorld(this.arenaMode);
+      this.scene.add(this.mysteryWorld.group);
+    }
     if (this.sportsWorld && (this.sportsWorld.mode !== this.arenaMode || this.sportsWorld.playerCount !== this.getSportsPlayerCount())) {
       this.disposeBowlingRivals();
       this.sportsWorld.dispose();
@@ -4289,7 +4327,7 @@ export class ArenaEngine {
     let capturedPred = false;
     for (let s = 1; s <= simSteps; s++) {
       const prevZ = _v2.z;
-      _v3.y -= 17.5 * stepDt;
+      _v3.y -= (this.mysteryMatch?.gravity ?? 17.5) * stepDt;
       _v2.addScaledVector(_v3, stepDt);
       if (_v2.y < this.ball.radius) {
         _v2.y = this.ball.radius + (this.ball.radius - _v2.y) * 0.72;
@@ -4694,7 +4732,8 @@ export class ArenaEngine {
           )
         : Math.min(this.arena.GOAL_H * 0.55, Math.max(2, _pred.y * 0.45 + 1.5));
 
-    _toT.set(0, targetY, targetZ).sub(_pred);
+    const mysteryAim = this.mysteryMatch?.aim(car.team);
+    _toT.set(mysteryAim?.x ?? 0, targetY, mysteryAim?.z ?? targetZ).sub(_pred);
     if (_toT.lengthSq() > 1e-4) _toT.normalize();
     else _toT.set(0, isHoop ? 0.35 : 0, attackSign).normalize();
 
@@ -4846,6 +4885,13 @@ export class ArenaEngine {
           ),
         );
       }
+    }
+
+    if (mysteryAim && (car.aiChallengeBall || carCount <= 4 || distToBall < 24)) {
+      if (this.mysteryMatch?.closedGoals && this.ball.lastTouchTeam === car.team && this.ball.pos.distanceTo(mysteryAim) < 12) {
+        // Guard a captured ring rather than repeatedly smashing our own ball out.
+        _aim.set(mysteryAim.x + (car.idx % 2 ? -18 : 18), 1.05, mysteryAim.z - attackSign * 15);
+      } else _aim.copy(_pred).addScaledVector(_toT, -(this.ball.radius + 2.5));
     }
 
     // O(1) Local neighbor separation using flat Int32Array spatial grid so bots never clump
@@ -5340,6 +5386,10 @@ export class ArenaEngine {
   }
 
   private updateBall(dt: number, inGoalCelebration = false): void {
+    if (this.mysteryMatch && this.phase === 'play' && !inGoalCelebration) {
+      this.handleMysteryEvents(this.mysteryMatch.advance(dt, this.ball));
+      this.mysteryWorld?.sync(this.mysteryMatch);
+    }
     const superfast = this.isSuperfastMode();
     const isTower = this.isTowerLikeMode();
     const isHoop = this.isHoopMode();
@@ -5351,7 +5401,7 @@ export class ArenaEngine {
       Math.max(1, Math.ceil((speed * dt) / maxStep)),
     );
     const sdt = dt / steps;
-    const ballGravity = this.arenaMode === 'volleycar' ? VOLLEY_GRAVITY : isPinball ? 8.8 : 17.5;
+    const ballGravity = this.mysteryMatch?.gravity ?? (this.arenaMode === 'volleycar' ? VOLLEY_GRAVITY : isPinball ? 8.8 : 17.5);
     const ballDrag = isTower ? -0.025 : isPinball ? -0.018 : -0.07;
     const ballRestitution = isPinball ? 0.98 : isTower ? 0.9 : 0.85;
     const maxAngSpeed = superfast || isTower || isPinball ? 88 : 38;
@@ -5770,6 +5820,10 @@ export class ArenaEngine {
               this.ball.angVel.multiplyScalar(spinCap / Math.sqrt(angSq));
             }
 
+            if (this.mysteryMatch?.closedGoals && !goalNow) {
+              this.ball.vel.clampLength(0, 24);
+              this.ball.vel.y = Math.min(5, Math.max(0, this.ball.vel.y));
+            }
             if (this.arenaMode === 'car_bowling' && !goalNow) {
               // Keep a bowling delivery on the lane instead of soccer's lofted chip.
               this.ball.vel.y = Math.min(2, Math.max(0, this.ball.vel.y));
@@ -5841,6 +5895,13 @@ export class ArenaEngine {
       if ((carBounced || postHitSpeed > 0.25) && s < steps - 1 && substepKeys < 16) {
         substepKeys++;
         this.pushBallReplayKey(frameStartT + ((s + 1) / steps) * dt);
+      }
+      if (this.phase === 'play' && this.mysteryMatch) {
+        this.handleMysteryEvents(this.mysteryMatch.interact(this.prevSubstepBallPos, this.ball, sdt));
+        if (this.mysteryMatch.closedGoals && Math.abs(this.ball.pos.z) > this.arena.HALF_L - this.ball.radius - 1) {
+          this.ball.pos.z = Math.sign(this.ball.pos.z) * (this.arena.HALF_L - this.ball.radius - 1);
+          this.ball.vel.z *= -0.8;
+        }
       }
       if (this.phase === 'play') this.checkGoal();
 
@@ -6291,6 +6352,7 @@ export class ArenaEngine {
       this.resetSportsRally(stayMenu);
       return;
     }
+    this.mysteryMatch?.kickoff();
     this.clearEffects();
     this.hideLuckyToast();
     this.blueNet?.reset();
@@ -6616,6 +6678,11 @@ export class ArenaEngine {
     }
   }
 
+  private stepBowlingOpponents(dt: number): void {
+    for (const lane of this.sportsWorld?.lanes.slice(1) ?? []) lane.stepPins(dt);
+    this.updateBowlingRivals(dt);
+  }
+
   private updateBowlingRivals(dt: number): void {
     for (const rival of this.bowlingRivals) {
       const rolled = rival.step(dt, (car, input, delta) => {
@@ -6869,11 +6936,13 @@ export class ArenaEngine {
   private updateSportsSimulation(dt: number): void {
     const world = this.sportsWorld;
     if (!world) return;
-    world.stepPins(dt);
     if (this.isSportsFfa() && world.mode === 'car_bowling') {
-      this.updateBowlingRivals(dt);
+      if (!this.sportsPlayerPaused) world.lane(0).stepPins(dt);
+      this.stepBowlingOpponents(dt);
       this.scoreOrange = Math.max(0, ...this.bowlingRivals.map((r) => r.game.total));
     }
+    else world.stepPins(dt);
+    if (this.sportsPlayerPaused) { this.sound.setBoost(false); return; }
     if (this.sportsPause > 0) {
       this.sound.setBoost(false);
       this.sportsPause -= dt;
@@ -6942,7 +7011,7 @@ export class ArenaEngine {
   }
 
   private checkGoal(): void {
-    if (this.phase !== 'play' || isSportsMode(this.arenaMode)) return;
+    if (this.phase !== 'play' || isSportsMode(this.arenaMode) || this.mysteryMatch?.closedGoals) return;
     if (this.isHoopMode()) {
       if (this.ball.vel.y >= -0.2) return;
       const hoop = this.getHoopConfig();
@@ -7008,8 +7077,19 @@ export class ArenaEngine {
     }
   }
 
+  private handleMysteryEvents(events: MysteryEvent[]): void {
+    for (const event of events) {
+      if (event.score && event.team) this.onGoalScored(event.team);
+      else {
+        this.callbacks.onBallEvent?.(event.label);
+        this.showBanner(event.label, this.gocarDriveInventory.length || this.gocarDrivePool.length ? 'BALL ROTATION · KEEP PLAYING WHILE IT LOADS' : 'CUSTOM BALL SUPPORTED · LOAD A DRIVE INVENTORY TO ROTATE', '#c084fc', 1600);
+        this.sound.playBeep(false);
+      }
+    }
+  }
+
   private onGoalScored(team: TeamId, scoredHoopFloor?: number): void {
-    let pointsAwarded = 1;
+    let pointsAwarded = this.mysteryMatch?.goalPoints(team) ?? 1;
     if (this.arenaMode === 'tower') {
       pointsAwarded = Math.min(
         TOWER_FLOORS,
@@ -7077,7 +7157,7 @@ export class ArenaEngine {
     this.showBanner(
       this.isTowerLikeMode()
         ? `+${pointsAwarded} PTS!`
-        : this.isHoopMode()
+        : this.mysteryMatch?.closedGoals ? 'CROWN CAPTURE!' : pointsAwarded > 1 ? `+${pointsAwarded} CIRCUIT GOAL!` : this.isHoopMode()
           ? 'SWISH!'
           : 'GOAL!',
       `${team.toUpperCase()} ${this.isHoopMode() ? 'BUCKETS!' : 'SCORES!'}  ·  ${this.replayKph} KPH${extraSub}`,
@@ -8762,6 +8842,7 @@ export class ArenaEngine {
       engineReady: this.engineReady,
       webglError: this.webglError,
       gocar: null,
+      mystery: this.mysteryMatch?.hud() ?? null,
       sports: isSportsMode(this.arenaMode) ? {
         mode: this.arenaMode,
         serving: this.sportsServing,
@@ -8770,7 +8851,8 @@ export class ArenaEngine {
         winnerIds: this.isSportsFfa() && this.phase === 'over'
           ? this.getSportsStandings().filter((p, _, list) => p.score === list[0].score).map((p) => p.id) : undefined,
         servingName: this.isSportsFfa() ? SPORTS_RIVALS[this.sportsFfaServer] : undefined,
-        status: this.sportsStatus,
+        playerPaused: this.sportsPlayerPaused,
+        status: this.sportsPlayerPaused ? 'YOUR LANE IS PAUSED · ALL TEN AIs ARE STILL PLAYING' : this.sportsStatus,
         instruction: this.arenaMode === 'car_bowling'
           ? 'WASD aim & drive · J boost to bowl · Cars stop at the orange foul line · R restart'
           : this.isSportsFfa() ? 'DEFEND CYAN SECTOR 1 · Aim your car toward a rival · K jump · J boost · Other sector +1 / own sector or hub −1'
@@ -8849,9 +8931,10 @@ export class ArenaEngine {
 
     if (this.matchRunning) {
       if (this.phase === 'countdown') {
-        this.phaseTimer -= rawDt;
+        if (this.arenaMode === 'car_bowling' && this.isSportsFfa()) this.stepBowlingOpponents(simDt);
+        if (!this.sportsPlayerPaused) this.phaseTimer -= rawDt;
         const count = Math.ceil(this.phaseTimer);
-        if (count !== this.lastCountdownInt && count > 0) {
+        if (!this.sportsPlayerPaused && count !== this.lastCountdownInt && count > 0) {
           this.lastCountdownInt = count;
           this.sound.playBeep(false);
           this.showBanner(String(count), 'GET READY', '#ffffff');
@@ -8975,7 +9058,7 @@ export class ArenaEngine {
     this.updateEffects(simDt);
     this.updateCamera(rawDt);
     this.updatePadsAndToasts(rawDt);
-    if (this.phase === 'play' || this.phase === 'goal') {
+    if (this.phase === 'play' || this.phase === 'goal' || this.phase === 'countdown' && this.arenaMode === 'car_bowling' && this.isSportsFfa()) {
       this.syncCarInstances();
     }
     this.renderer.render(this.scene, this.camera);
@@ -10472,6 +10555,7 @@ export class ArenaEngine {
     this.resizeObserver = null;
 
     this.sound.dispose();
+    this.mysteryWorld?.dispose(); this.mysteryWorld = null; this.mysteryMatch = null;
     this.disposeBowlingRivals();
     this.sportsWorld?.dispose();
     this.sportsWorld = null;

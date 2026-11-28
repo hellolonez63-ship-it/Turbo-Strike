@@ -12,8 +12,8 @@ export function bowlingRollLabels(rolls: number[], tenth: boolean): string[] {
   });
 }
 
-export function SportsScoreboard({ sports, blue, orange, onMenu, onReset }: {
-  sports: SportsHud; blue: number; orange: number; onMenu?: () => void; onReset?: () => void;
+export function SportsScoreboard({ sports, blue, orange, onMenu, onReset, onExit }: {
+  sports: SportsHud; blue: number; orange: number; onMenu?: () => void; onReset?: () => void; onExit?: () => void;
 }) {
   const bowling = sports.bowling;
   return (
@@ -47,9 +47,11 @@ export function SportsScoreboard({ sports, blue, orange, onMenu, onReset }: {
       </aside>}
       <div role="status" className="mt-1 text-xs font-bold tracking-wide text-amber-200">{sports.status}</div>
       <div className="mt-1 max-w-xl text-[10px] leading-relaxed text-slate-300">{sports.instruction}</div>
+      {sports.playerPaused && <p className="mt-2 rounded border border-amber-300/30 bg-amber-400/10 p-2 text-xs text-amber-200">Only your lane is frozen. AI scores continue updating. Resume to finish your frames.</p>}
       <div className="pointer-events-auto mt-2 flex justify-center gap-2">
-        <button type="button" onClick={onMenu} className="cursor-pointer rounded border border-white/20 px-3 py-1 text-[10px] font-bold text-slate-200 hover:bg-white/10">MENU (M)</button>
+        <button type="button" onClick={onMenu} className="cursor-pointer rounded border border-white/20 px-3 py-1 text-[10px] font-bold text-slate-200 hover:bg-white/10">{bowling && sports.format ? sports.playerPaused ? 'RESUME MY LANE (M)' : 'PAUSE MY LANE (M)' : 'MENU (M)'}</button>
         <button type="button" onClick={onReset} className="cursor-pointer rounded border border-white/20 px-3 py-1 text-[10px] font-bold text-slate-200 hover:bg-white/10">RESTART (R)</button>
+        {bowling && sports.format && <button type="button" onClick={onExit} className="cursor-pointer rounded border border-white/20 px-3 py-1 text-[10px] text-slate-300 hover:bg-white/10">EXIT MATCH</button>}
       </div>
     </section>
   );
