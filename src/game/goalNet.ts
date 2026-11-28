@@ -39,6 +39,8 @@ export class GoalNet {
   private clothMesh: THREE.Mesh;
   private nearCarsBuf: THREE.Vector3[] = [];
   private scanOffset = 0;
+  private lastBallPos = new THREE.Vector3();
+  private hasLastBallPos = false;
 
   constructor(scene: THREE.Scene, arena: ArenaDimensions, zSign: 1 | -1, hex: number) {
     this.scene = scene;
@@ -206,11 +208,76 @@ export class GoalNet {
 
   reset(): void {
     this.activeTimer = 0;
+    this.hasLastBallPos = false;
     for (const n of this.nodes) {
       n.pos.copy(n.rest);
       n.vel.set(0, 0, 0);
     }
     this.sync();
+  }
+
+  private kickNearbyNodes(point: THREE.Vector3, normal: THREE.Vector3, strength: number): void {
+    const influenceSq = 64;
+    for (const node of this.nodes) {
+      if (node.pinned) continue;
+      const dSq = node.rest.distanceToSquared(point);
+      if (dSq >= influenceSq) continue;
+      const weight = 1 - Math.sqrt(dSq / influenceSq);
+      node.vel.addScaledVector(normal, strength * weight * 0.32);
+    }
+    this.activeTimer = Math.max(this.activeTimer, 1.8);
+  }
+
+  private resolveSoftGoalPanels(b: BallState): boolean {
+    const r = b.radius;
+    const backZ = this.z0 + Math.sign(this.z0 || 1) * this.gd;
+    const zSign = Math.sign(this.z0 || 1);
+    let hit = false;
+
+    const startDepth = (this.lastBallPos.z - backZ) * zSign;
+    const endDepth = (b.pos.z - backZ) * zSign;
+    if (
+      startDepth < r && endDepth >= -r && (endDepth >= startDepth || b.vel.z * zSign > 0) &&
+      Math.abs(b.pos.x) <= this.gw + r && b.pos.y >= -r && b.pos.y <= this.gh + r
+    ) {
+      const incoming = b.vel.z * zSign;
+      b.pos.z = backZ - zSign * (r + 0.015);
+      if (incoming > 0) b.vel.z = -incoming * 0.14 * zSign;
+      b.vel.x *= 0.86;
+      b.vel.y *= 0.9;
+      _tmp.set(b.pos.x, b.pos.y, backZ);
+      _norm.set(0, 0, -zSign);
+      this.kickNearbyNodes(_tmp, _norm, Math.max(3, incoming * 0.5));
+      hit = true;
+    }
+
+    const depth = (b.pos.z - this.z0) * zSign;
+    if (depth >= -r && depth <= this.gd + r && b.pos.y >= -r && b.pos.y <= this.gh + r) {
+      const side = Math.sign(b.pos.x || 1);
+      if (Math.abs(b.pos.x) >= this.gw - r) {
+        const incoming = b.vel.x * side;
+        b.pos.x = side * (this.gw - r - 0.015);
+        if (incoming > 0) b.vel.x = -incoming * 0.14 * side;
+        b.vel.y *= 0.92;
+        b.vel.z *= 0.88;
+        _tmp.set(side * this.gw, b.pos.y, b.pos.z);
+        _norm.set(-side, 0, 0);
+        this.kickNearbyNodes(_tmp, _norm, Math.max(2, incoming * 0.4));
+        hit = true;
+      }
+      if (b.pos.y >= this.gh - r) {
+        const incoming = b.vel.y;
+        b.pos.y = this.gh - r - 0.015;
+        if (incoming > 0) b.vel.y = -incoming * 0.12;
+        b.vel.x *= 0.92;
+        b.vel.z *= 0.9;
+        _tmp.set(b.pos.x, this.gh, b.pos.z);
+        _norm.set(0, -1, 0);
+        this.kickNearbyNodes(_tmp, _norm, Math.max(2, incoming * 0.35));
+        hit = true;
+      }
+    }
+    return hit;
   }
 
   private sync(): void {
@@ -241,7 +308,13 @@ export class GoalNet {
   }
 
   step(dt: number, b: BallState, cList: CarState[]): void {
+    if (!this.hasLastBallPos) {
+      this.lastBallPos.copy(b.pos);
+      this.hasLastBallPos = true;
+    }
+    const panelHit = this.resolveSoftGoalPanels(b);
     const ballNear =
+      panelHit ||
       Math.abs(b.pos.z - this.z0) <= this.gd + b.radius + 5 &&
       Math.abs(b.pos.x) <= this.gw + b.radius + 4 &&
       b.pos.y <= this.gh + b.radius + 4;
@@ -270,12 +343,19 @@ export class GoalNet {
         return;
       }
     } else {
+      this.lastBallPos.copy(b.pos);
       return;
     }
 
     const maxStretch = Math.min(Math.max(this.gd * 0.9, 10), 18);
     const maxStretchSq = maxStretch * maxStretch;
-    const minR = b.radius + 0.35;
+    const minR = b.radius + 0.55;
+    const pathX = b.pos.x - this.lastBallPos.x;
+    const pathY = b.pos.y - this.lastBallPos.y;
+    const pathZ = b.pos.z - this.lastBallPos.z;
+    const pathLenSq = pathX * pathX + pathY * pathY + pathZ * pathZ;
+    const pathMinY = Math.min(b.pos.y, this.lastBallPos.y) - minR - 1.5;
+    const pathMaxY = Math.max(b.pos.y, this.lastBallPos.y) + minR + 1.5;
     const sdt = dt / 2;
     for (let s = 0; s < 2; s++) {
       for (let i = 0; i < this.springs.length; i++) {
@@ -315,17 +395,45 @@ export class GoalNet {
           n.vel.y = Math.max(0, n.vel.y);
         }
 
-        if (ballNear && Math.abs(n.pos.y - b.pos.y) < minR + 1.5) {
-          _delta.subVectors(n.pos, b.pos);
-          const d = _delta.length();
-          if (d < minR && d > 1e-4) {
-            const norm = _norm.copy(_delta).multiplyScalar(1 / d);
+        if (ballNear && s === 1 && n.pos.y >= pathMinY && n.pos.y <= pathMaxY) {
+          const t = pathLenSq > 1e-8
+            ? THREE.MathUtils.clamp(
+                ((n.pos.x - this.lastBallPos.x) * pathX + (n.pos.y - this.lastBallPos.y) * pathY + (n.pos.z - this.lastBallPos.z) * pathZ) / pathLenSq,
+                0, 1,
+              )
+            : 1;
+          const qx = this.lastBallPos.x + pathX * t;
+          const qy = this.lastBallPos.y + pathY * t;
+          const qz = this.lastBallPos.z + pathZ * t;
+          _delta.set(qx - n.pos.x, qy - n.pos.y, qz - n.pos.z);
+          const dSq = _delta.lengthSq();
+          if (dSq < minR * minR) {
+            const d = Math.sqrt(dSq);
+            if (d > 1e-4) _norm.copy(_delta).multiplyScalar(1 / d);
+            else if (b.vel.lengthSq() > 1e-6) _norm.copy(b.vel).negate().normalize();
+            else _norm.set(0, 0, this.z0 >= 0 ? -1 : 1);
             const pen = minR - d;
-            n.pos.addScaledVector(norm, pen * 0.9);
-            n.vel.addScaledVector(norm, pen * 34);
-            const rvn = b.vel.dot(norm);
-            if (rvn > 0) b.vel.addScaledVector(norm, -rvn * 0.22);
-            b.vel.addScaledVector(norm, -pen * 5.2);
+            n.pos.addScaledVector(_norm, pen * 0.58);
+            const endpointSq = n.pos.distanceToSquared(b.pos);
+            if (t > 0.68 || endpointSq < minR * minR) {
+              b.pos.set(qx, qy, qz).addScaledVector(_norm, minR + 0.015);
+            }
+
+            const relX = b.vel.x - n.vel.x;
+            const relY = b.vel.y - n.vel.y;
+            const relZ = b.vel.z - n.vel.z;
+            const relNormal = relX * _norm.x + relY * _norm.y + relZ * _norm.z;
+            if (relNormal < 0) {
+              const impulse = -relNormal * 1.12;
+              b.vel.addScaledVector(_norm, impulse * 0.82);
+              n.vel.addScaledVector(_norm, -impulse * 0.24);
+              const tangentX = relX - _norm.x * relNormal;
+              const tangentY = relY - _norm.y * relNormal;
+              const tangentZ = relZ - _norm.z * relNormal;
+              b.vel.x -= tangentX * 0.22;
+              b.vel.y -= tangentY * 0.22;
+              b.vel.z -= tangentZ * 0.22;
+            }
           }
         }
 
@@ -346,5 +454,6 @@ export class GoalNet {
       }
     }
     this.sync();
+    this.lastBallPos.copy(b.pos);
   }
 }

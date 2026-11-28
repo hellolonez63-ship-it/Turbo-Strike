@@ -38,6 +38,7 @@ interface HoopUnit {
 }
 
 const _delta = new THREE.Vector3();
+const _ballNormal = new THREE.Vector3();
 
 export class HoopsNetSystem {
   private scene: THREE.Scene;
@@ -53,6 +54,8 @@ export class HoopsNetSystem {
   private nearCarsBuf: THREE.Vector3[] = [];
   private scanOffset = 0;
   private breezePhase = 0;
+  private lastBallPos = new THREE.Vector3();
+  private hasLastBallPos = false;
 
   constructor(
     scene: THREE.Scene,
@@ -283,6 +286,7 @@ export class HoopsNetSystem {
   }
 
   reset(): void {
+    this.hasLastBallPos = false;
     let changed = false;
     for (let i = 0; i < this.hoops.length; i++) {
       const h = this.hoops[i];
@@ -336,6 +340,20 @@ export class HoopsNetSystem {
   step(dt: number, b: BallState, cList: CarState[]): void {
     if (dt <= 0 || this.hoops.length === 0) return;
     this.breezePhase += dt * 1.9;
+    if (!this.hasLastBallPos) {
+      this.lastBallPos.copy(b.pos);
+      this.hasLastBallPos = true;
+    }
+    const pathX = b.pos.x - this.lastBallPos.x;
+    const pathY = b.pos.y - this.lastBallPos.y;
+    const pathZ = b.pos.z - this.lastBallPos.z;
+    const pathLenSq = pathX * pathX + pathY * pathY + pathZ * pathZ;
+    const pathMinX = Math.min(b.pos.x, this.lastBallPos.x);
+    const pathMaxX = Math.max(b.pos.x, this.lastBallPos.x);
+    const pathMinY = Math.min(b.pos.y, this.lastBallPos.y);
+    const pathMaxY = Math.max(b.pos.y, this.lastBallPos.y);
+    const pathMinZ = Math.min(b.pos.z, this.lastBallPos.z);
+    const pathMaxZ = Math.max(b.pos.z, this.lastBallPos.z);
 
     // Gather nearby cars once (staggered on huge car counts for O(1) cost)
     const nearCars = this.nearCarsBuf;
@@ -367,10 +385,12 @@ export class HoopsNetSystem {
     for (let hIdx = 0; hIdx < this.hoops.length; hIdx++) {
       const h = this.hoops[hIdx];
       const ballNear =
-        Math.abs(b.pos.z - h.zRim) <= h.rimR + ballR + 4.5 &&
-        Math.abs(b.pos.x) <= h.rimR + ballR + 4.5 &&
-        b.pos.y <= h.rimY + ballR + 3.5 &&
-        b.pos.y >= h.rimY - h.netH - ballR - 4.0;
+        pathMinZ <= h.zRim + h.rimR + ballR + 4.5 &&
+        pathMaxZ >= h.zRim - h.rimR - ballR - 4.5 &&
+        pathMinX <= h.rimR + ballR + 4.5 &&
+        pathMaxX >= -h.rimR - ballR - 4.5 &&
+        pathMinY <= h.rimY + ballR + 3.5 &&
+        pathMaxY >= h.rimY - h.netH - ballR - 4.0;
 
       let hoopCarNear = false;
       for (let c = 0; c < nearCars.length; c++) {
@@ -455,34 +475,61 @@ export class HoopsNetSystem {
           pos[o + 2] = pz + vz * sdt;
         }
 
-        // 2. Ball-cloth interaction (flares & whips the net on shots and swishes)
-        if (ballNear) {
-          const bx = b.pos.x;
-          const by = b.pos.y;
-          const bz = b.pos.z;
+        // 2. Swept ball-cloth contact: resolve both the ball and deformable net.
+        if (ballNear && sub === 1) {
           for (let i = 0; i < nodeCount; i++) {
             if (pinned[i]) continue;
             const o = i * 3;
-            const dx = pos[o] - bx;
-            const dy = pos[o + 1] - by;
-            const dz = pos[o + 2] - bz;
-            const dSq = dx * dx + dy * dy + dz * dz;
-            if (dSq < ballColRSq && dSq > 1e-6) {
-              const d = Math.sqrt(dSq);
-              const invD = 1 / d;
-              const nx = dx * invD;
-              const ny = dy * invD;
-              const nz = dz * invD;
-              const pen = ballColR - d;
-              pos[o] += nx * pen * 0.92;
-              pos[o + 1] += ny * pen * 0.92;
-              pos[o + 2] += nz * pen * 0.92;
-              // Kick net slightly along ball motion so swishes whip dramatically
-              pos[o] += b.vel.x * sdt * 0.24;
-              pos[o + 1] += b.vel.y * sdt * 0.18;
-              pos[o + 2] += b.vel.z * sdt * 0.24;
-              ballInNet = true;
+            const t = pathLenSq > 1e-8
+              ? THREE.MathUtils.clamp(
+                  ((pos[o] - this.lastBallPos.x) * pathX + (pos[o + 1] - this.lastBallPos.y) * pathY + (pos[o + 2] - this.lastBallPos.z) * pathZ) / pathLenSq,
+                  0, 1,
+                )
+              : 1;
+            const qx = this.lastBallPos.x + pathX * t;
+            const qy = this.lastBallPos.y + pathY * t;
+            const qz = this.lastBallPos.z + pathZ * t;
+            _delta.set(qx - pos[o], qy - pos[o + 1], qz - pos[o + 2]);
+            const dSq = _delta.lengthSq();
+            if (dSq >= ballColRSq) continue;
+
+            const d = Math.sqrt(dSq);
+            if (d > 1e-5) _ballNormal.copy(_delta).multiplyScalar(1 / d);
+            else if (b.vel.lengthSq() > 1e-6) _ballNormal.copy(b.vel).negate().normalize();
+            else _ballNormal.set(0, 1, 0);
+            const pen = ballColR - d;
+            pos[o] -= _ballNormal.x * pen * 0.72;
+            pos[o + 1] -= _ballNormal.y * pen * 0.72;
+            pos[o + 2] -= _ballNormal.z * pen * 0.72;
+            pos[o] += b.vel.x * sdt * 0.18;
+            pos[o + 1] += b.vel.y * sdt * 0.16;
+            pos[o + 2] += b.vel.z * sdt * 0.18;
+
+            const endDx = b.pos.x - pos[o];
+            const endDy = b.pos.y - pos[o + 1];
+            const endDz = b.pos.z - pos[o + 2];
+            if (t > 0.66 || endDx * endDx + endDy * endDy + endDz * endDz < ballColRSq) {
+              b.pos.set(qx, qy, qz).addScaledVector(_ballNormal, ballColR + 0.015);
             }
+
+            const relX = b.vel.x - vel[o];
+            const relY = b.vel.y - vel[o + 1];
+            const relZ = b.vel.z - vel[o + 2];
+            const relNormal = relX * _ballNormal.x + relY * _ballNormal.y + relZ * _ballNormal.z;
+            if (relNormal < 0) {
+              const impulse = -relNormal * 1.12;
+              b.vel.addScaledVector(_ballNormal, impulse * 0.78);
+              vel[o] -= _ballNormal.x * impulse * 0.26;
+              vel[o + 1] -= _ballNormal.y * impulse * 0.26;
+              vel[o + 2] -= _ballNormal.z * impulse * 0.26;
+              const tangentX = relX - _ballNormal.x * relNormal;
+              const tangentY = relY - _ballNormal.y * relNormal;
+              const tangentZ = relZ - _ballNormal.z * relNormal;
+              b.vel.x -= tangentX * 0.24;
+              b.vel.y -= tangentY * 0.24;
+              b.vel.z -= tangentZ * 0.24;
+            }
+            ballInNet = true;
           }
         }
 
@@ -598,15 +645,17 @@ export class HoopsNetSystem {
     }
 
     if (ballInNet) {
-      // Subtle basketball twine swish drag on the ball
-      const dragXZ = Math.exp(-1.4 * dt);
+      // Twine absorbs some tangential and vertical speed while spring impulse carries through.
+      const dragXZ = Math.exp(-2.1 * dt);
       b.vel.x *= dragXZ;
       b.vel.z *= dragXZ;
+      b.vel.y *= Math.exp(-0.55 * dt);
     }
 
     if (anyGpuDirty) {
       (this.cordGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
       (this.clothGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
     }
+    this.lastBallPos.copy(b.pos);
   }
 }
