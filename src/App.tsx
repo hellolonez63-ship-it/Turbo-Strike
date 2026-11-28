@@ -2,6 +2,7 @@ import { type User } from 'firebase/auth';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArenaMusicPlayer } from './components/ArenaMusicPlayer';
 import { MenuVersion } from './components/MenuVersion';
+import { SportsStandings } from './components/SportsStandings';
 import { SportsScoreboard } from './components/SportsScoreboard';
 import { isSportsMode } from './game/sportsWorld';
 import { ArenaEngine } from './game/arenaEngine';
@@ -145,7 +146,7 @@ const ARENA_MODES: Array<{
   {
     id: 'car_bowling',
     name: 'CAR BOWLING',
-    sub: 'Solo ten-pin lane · 10 frames · Strikes, spares & fill balls · Drive 3D balls',
+    sub: 'Solo or 11-player FFA · Separate lanes · 10 frames · Drive 3D balls',
     tag: 'TEN-PIN',
     activeClass: 'border-amber-300 bg-amber-500/20 text-white',
     tagActiveClass: 'bg-amber-500/30 text-amber-200',
@@ -153,7 +154,7 @@ const ARENA_MODES: Array<{
   {
     id: 'volleycar',
     name: 'VOLLEYCAR',
-    sub: 'You vs AI · Jump & spike over the net · First to 11, win by 2 · Drive 3D balls',
+    sub: '1v1 or 11-player FFA · Defend your sector · First to 11, win by 2 · Drive 3D balls',
     tag: 'AIR RALLY',
     activeClass: 'border-cyan-300 bg-cyan-500/20 text-white',
     tagActiveClass: 'bg-cyan-500/30 text-cyan-200',
@@ -580,7 +581,8 @@ export default function App() {
 
   const handleSelectArenaMode = (mode: ArenaMode) => {
     setArenaMode(mode);
-    if (isSportsMode(mode)) setTeamSize('1v1');
+    if (isSportsMode(mode)) setTeamSize(isSportsMode(arenaMode) ? (teamSize === '11p' ? '11p' : '1v1') : '11p');
+    else if (teamSize === '11p') setTeamSize('1v1');
     const isGocarFormat =
       teamSize === '1v1v1v1' ||
       teamSize === '1v1v1v1v1' ||
@@ -591,7 +593,7 @@ export default function App() {
       if (teamSize !== '1v1' && !isGocarFormat) {
         setTeamSize('1v1');
       }
-    } else if (isGocarFormat) {
+    } else if (isGocarFormat && !isSportsMode(mode)) {
       setTeamSize('1v1');
     }
     engineRef.current?.setArenaMode(mode, false);
@@ -601,7 +603,8 @@ export default function App() {
     const next = engineRef.current?.cycleArenaMode();
     if (next) {
       setArenaMode(next);
-      if (isSportsMode(next)) setTeamSize('1v1');
+      if (isSportsMode(next)) setTeamSize(isSportsMode(arenaMode) ? (teamSize === '11p' ? '11p' : '1v1') : '11p');
+      else if (teamSize === '11p') setTeamSize('1v1');
       const isGocarFormat =
         teamSize === '1v1v1v1' ||
         teamSize === '1v1v1v1v1' ||
@@ -612,7 +615,7 @@ export default function App() {
         if (teamSize !== '1v1' && !isGocarFormat) {
           setTeamSize('1v1');
         }
-      } else if (isGocarFormat) {
+      } else if (isGocarFormat && !isSportsMode(next)) {
         setTeamSize('1v1');
       }
     }
@@ -1536,16 +1539,19 @@ export default function App() {
                 ) : (
                   <>
                     <h2 className="font-display text-lg font-bold tracking-wider text-amber-300 uppercase italic">
-                      {hud.sports?.bowling ? 'BOWLING COMPLETE!' : matchResult.title}
+                      {hud.sports?.format ? (hud.sports.winnerIds?.includes(0) ? hud.sports.winnerIds.length > 1 ? 'TIED FOR FIRST!' : 'YOU WIN!' : `${hud.sports.standings?.[0]?.name} WINS!`) : hud.sports?.bowling ? 'BOWLING COMPLETE!' : matchResult.title}
                     </h2>
                     <p className="mt-0.5 text-[13px] text-slate-200">
-                      Final Score:{' '}
+                      {hud.sports?.format ? '11-PLAYER FREE-FOR-ALL · YOUR SCORE: ' : 'Final Score: '}
                       <strong className="font-mono-num">
-                        {hud.sports?.bowling
+                        {hud.sports?.format
+                          ? `${matchResult.scoreBlue}${hud.sports.bowling ? ' / 300 · TEN FRAMES' : ' PTS'}`
+                          : hud.sports?.bowling
                           ? `${matchResult.scoreBlue} / 300 · TEN FRAMES`
                           : `BLUE ${matchResult.scoreBlue} — ${matchResult.scoreOrange} ORANGE`}
                       </strong>
                     </p>
+                    {hud.sports?.standings && <SportsStandings standings={hud.sports.standings} winnerIds={hud.sports.winnerIds} />}
                   </>
                 )}
               </div>
@@ -1659,10 +1665,27 @@ export default function App() {
               </div>
             </div>
 
+            {isSportsMode(arenaMode) && (
+              <div role="group" aria-label="Sports format">
+                <div className="mb-1.5 text-[10px] font-bold tracking-[0.18em] text-cyan-300 uppercase">Sports Format</div>
+                <div className="grid grid-cols-2 gap-2">
+                  {(['1v1', '11p'] as const).map((format) => (
+                    <button key={format} type="button"
+                      onClick={() => { setTeamSize(format); engineRef.current?.setTeamSize(format); }}
+                      aria-pressed={teamSize === format}
+                      className={`cursor-pointer rounded-md border px-2 py-2 text-xs font-bold ${teamSize === format ? 'border-cyan-300 bg-cyan-500/25 text-white' : 'border-white/20 text-slate-300 hover:bg-white/10'}`}>
+                      {format === '11p' ? '11-PLAYER FREE-FOR-ALL' : arenaMode === 'car_bowling' ? 'SOLO BOWLING' : '1v1 VOLLEYCAR'}
+                    </button>
+                  ))}
+                </div>
+                {teamSize === '11p' && <p className="mt-1 text-[10px] leading-relaxed text-slate-300">YOU + 10 AIs · 1v1v1v1v1v1v1v1v1v1v1 · {arenaMode === 'car_bowling' ? '11 separate lanes, one championship leaderboard.' : '11 colored sectors, individual scores. No teams.'}</p>}
+              </div>
+            )}
+
             {/* Team Size */}
             <div>
               <div className="mb-1.5 text-[10px] font-bold tracking-[0.18em] text-slate-400 uppercase">
-                Team Size {isSportsMode(arenaMode) ? (arenaMode === 'car_bowling' ? '(Solo Bowling)' : '(1v1 Volleycar)') : arenaMode === 'gocar' ? '(Switch to 1v1 or Arena Mode)' : ''}
+                Team Size {isSportsMode(arenaMode) ? '(Use Sports Format above)' : arenaMode === 'gocar' ? '(Switch to 1v1 or Arena Mode)' : ''}
               </div>
               <div className="grid grid-cols-4 gap-1.5">
                 {(

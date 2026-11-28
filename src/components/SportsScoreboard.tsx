@@ -1,3 +1,4 @@
+import { SportsStandings } from './SportsStandings';
 import type { SportsHud } from '../game/types';
 import { freshBowlingRack } from '../game/sportsRules';
 
@@ -16,9 +17,10 @@ export function SportsScoreboard({ sports, blue, orange, onMenu, onReset }: {
 }) {
   const bowling = sports.bowling;
   return (
-    <section aria-label={bowling ? 'Car Bowling scoreboard' : 'Volleycar scoreboard'} className="max-w-[94vw] rounded-xl border border-cyan-200/25 bg-slate-950/90 p-3 text-center shadow-2xl backdrop-blur-md">
+    <section aria-label={bowling ? 'Car Bowling scoreboard' : 'Volleycar scoreboard'} className="relative max-w-[94vw] rounded-xl border border-cyan-200/25 bg-slate-950/90 p-3 text-center shadow-2xl backdrop-blur-md">
       <div className="mb-1 text-[10px] font-bold tracking-[0.22em] text-cyan-200 uppercase">
         {bowling ? 'CAR BOWLING · TEN-PIN CHALLENGE' : 'VOLLEYCAR · FIRST TO 11 · WIN BY TWO'}
+        {sports.format && <span className="mt-0.5 block text-amber-200">11-PLAYER FREE-FOR-ALL · YOU + 10 AIs</span>}
       </div>
       {bowling ? <>
         <div className="mb-2 flex justify-center gap-5 font-bold text-white">
@@ -36,9 +38,13 @@ export function SportsScoreboard({ sports, blue, orange, onMenu, onReset }: {
           })}
         </div>
         <div className="mt-1 text-[10px] text-slate-400">{bowling.standing} STANDING · {bowling.secondsLeft}s SHOT CLOCK · X STRIKE / SPARE · BONUS SCORES RESOLVE AFTER NEXT ROLLS</div>
-      </> : <div className="flex items-center justify-center gap-6 py-1 font-mono text-3xl font-bold">
+      </> : sports.format ? <div className="py-1 text-xs font-bold text-cyan-200">DEFEND SECTOR 1 · SERVE: {sports.servingName}</div> : <div className="flex items-center justify-center gap-6 py-1 font-mono text-3xl font-bold">
         <span className="text-sky-300">YOU {blue}</span><span className="text-base text-white/40">:</span><span className="text-orange-300">{orange} AI</span>
       </div>}
+      {sports.standings && <aside className="lg:absolute lg:top-0 lg:left-full lg:ml-3 lg:w-44 lg:rounded-xl lg:border lg:border-cyan-200/25 lg:bg-slate-950/95 lg:p-2">
+        <div className="hidden text-[9px] font-bold tracking-wider text-cyan-200 lg:block">11-PLAYER STANDINGS</div>
+        <SportsStandings standings={sports.standings} winnerIds={sports.winnerIds} sidebar />
+      </aside>}
       <div role="status" className="mt-1 text-xs font-bold tracking-wide text-amber-200">{sports.status}</div>
       <div className="mt-1 max-w-xl text-[10px] leading-relaxed text-slate-300">{sports.instruction}</div>
       <div className="pointer-events-auto mt-2 flex justify-center gap-2">
