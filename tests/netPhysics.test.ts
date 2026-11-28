@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as THREE from 'three';
+import { GoalNet } from '../src/game/goalNet';
+import { HoopsNetSystem } from '../src/game/hoopsNet';
+import type { ArenaDimensions, BallState } from '../src/game/types';
+
+function ballAt(x: number, y: number, z: number, vx: number, vy = 0, vz = 0, radius = 2.5): BallState {
+  return {
+    pos: new THREE.Vector3(x, y, z),
+    vel: new THREE.Vector3(vx, vy, vz),
+    radius,
+  } as BallState;
+}
+
+function makeArena(goalHeight: number): ArenaDimensions {
+  return {
+    HALF_W: 52,
+    HALF_L: 82,
+    HEIGHT: Math.max(38, goalHeight + 2),
+    CORNER_R: 16,
+    RAMP_R: 7,
+    GOAL_HALF_W: 15,
+    GOAL_H: goalHeight,
+    GOAL_DEPTH: 12,
+    BALL_R: 3.1,
+  };
+}
+
+test('soccar and goal-tower nets catch fast swept shots and exchange momentum with the cloth', () => {
+  for (const goalHeight of [12, 1500]) {
+    const scene = new THREE.Scene();
+    const net = new GoalNet(scene, makeArena(goalHeight), 1, 0x38bdf8);
+    const y = goalHeight > 300 ? goalHeight * 0.4 : goalHeight * 0.54;
+    const ball = ballAt(0, y, 91, 0, 0, 48);
+    net.step(1 / 60, ball, []);
+    ball.pos.z = 96;
+    net.step(1 / 60, ball, []);
+    assert.ok(Math.abs(ball.vel.z) < 48, `goal height ${goalHeight} should absorb some shot momentum`);
+    assert.ok(Number.isFinite(ball.pos.z) && Number.isFinite(ball.vel.z));
+    net.dispose();
+    assert.equal(scene.children.length, 0);
+  }
+});
+
+function exerciseHoopNet(isTower: boolean): void {
+  const scene = new THREE.Scene();
+  const rimR = isTower ? 11.5 : 9.5;
+  const rimZAbs = isTower ? 65 : 70;
+  const rimYBase = isTower ? 16 : 14.5;
+  const stepY = 30;
+  const netH = isTower ? 7.8 : 7.4;
+  const floor = isTower ? 4 : 0;
+  const net = new HoopsNetSystem(scene, {
+    rimR,
+    rimZAbs,
+    rimYBase,
+    stepY,
+    count: isTower ? 50 : 1,
+    isTower,
+    netH,
+  }, new THREE.Texture());
+  const t = 0.5;
+  const radiusAtContact = rimR * (0.95 * (1 - t) + 0.54 * t - 0.1 * Math.sin(t * Math.PI));
+  const y = rimYBase + floor * stepY - netH * t;
+  const z = rimZAbs;
+  const ball = ballAt(radiusAtContact + 2.4, y, z, -42, 0, 0, 2.0);
+  net.step(1 / 60, ball, []);
+  ball.pos.x -= 5.0;
+  net.step(1 / 60, ball, []);
+  assert.ok(Math.abs(ball.vel.x) < 42, `${isTower ? 'tower' : 'standard'} hoop net should absorb swish momentum`);
+  assert.ok(Number.isFinite(ball.pos.x) && Number.isFinite(ball.vel.x));
+  net.dispose();
+  assert.equal(scene.children.length, 0);
+}
+
+test('standard and tower hoop nets physically absorb swept swishes instead of only animating', () => {
+  exerciseHoopNet(false);
+  exerciseHoopNet(true);
+});
