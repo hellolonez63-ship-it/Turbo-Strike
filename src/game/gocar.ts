@@ -471,6 +471,41 @@ const GOCAR_CHAOS_FAMILIES: Array<{ id: GocarChaosFamily; name: string; desc: st
   { id: 'windmill_chaos', name: 'WINDMILL WHIRLWIND', desc: 'Windmills spin up and throw extra gusts', color: '#14b8a6' },
   { id: 'terrain_tilt', name: 'FAIRWAY TILT', desc: 'A hard sideways slope pulls shots away from aim', color: '#84cc16' },
   { id: 'random_chaos', name: 'TOTAL CHAOS PULSE', desc: 'Random shocks hit cars and balls without warning', color: '#ffffff' },
+  { id: 'car_brake_lock', name: 'BRAKE-LOCK OVERRIDE', desc: 'Brakes clamp hard and kill momentum', color: '#64748b' },
+  { id: 'car_boost_surge', name: 'BOOST REACTOR LEAK', desc: 'Uncommanded rocket thrust fires every few seconds', color: '#f97316' },
+  { id: 'car_reverse_thrust', name: 'REVERSE-THRUST GEARBOX', desc: 'Accelerator inputs drive cars backward', color: '#ef4444' },
+  { id: 'car_lane_snap', name: 'LANE-SNAP MAGNET', desc: 'A magnetic rail yanks cars sideways across the lane', color: '#06b6d4' },
+  { id: 'car_rubberband', name: 'RUBBER-BAND RACE', desc: 'Course position triggers violent speed swings', color: '#f59e0b' },
+  { id: 'car_traction_flip', name: 'TRACTION POLARITY', desc: 'Steering grip flips direction in pulsing bursts', color: '#a855f7' },
+  { id: 'car_speed_cap', name: 'ENGINE GOVERNOR FAILURE', desc: 'A crushing speed governor limits every car', color: '#94a3b8' },
+  { id: 'car_speed_burst', name: 'UNSTABLE AFTERBURNER', desc: 'Cars receive repeated uncontrolled speed surges', color: '#fb7185' },
+  { id: 'car_brake_pulse', name: 'PULSE-BRAKE MALFUNCTION', desc: 'Rhythmic braking repeatedly kills car momentum', color: '#475569' },
+  { id: 'car_slalom', name: 'SLALOM AUTOPILOT', desc: 'Cars are forced into violent side-to-side sweeps', color: '#22c55e' },
+  { id: 'car_airborne', name: 'GRAVITY-OFFLAUNCH', desc: 'Timed lift pulses launch cars off the fairway', color: '#38bdf8' },
+  { id: 'car_collision_aura', name: 'RIVAL REPULSOR AURA', desc: 'Cars shove nearby opponents away from their lines', color: '#f43f5e' },
+  { id: 'car_suction_field', name: 'RIVAL SUCTION FIELD', desc: 'Nearby cars are dragged into a chaotic pileup', color: '#c084fc' },
+  { id: 'car_collision_blast', name: 'PROXIMITY DETONATION', desc: 'Close passes trigger explosive radial knockback', color: '#dc2626' },
+  { id: 'ball_reverse_drive', name: 'BACKSPIN REVERSAL', desc: 'Shots are violently driven back toward their shooter', color: '#e11d48' },
+  { id: 'ball_spiral', name: 'SPIRAL TRAJECTORY', desc: 'Balls corkscrew across the fairway in flight', color: '#7c3aed' },
+  { id: 'ball_orbit', name: 'CAR-ORBIT GRAVITY', desc: 'Balls whip around nearby cars instead of rolling straight', color: '#8b5cf6' },
+  { id: 'ball_stasis', name: 'MOMENTUM BLACKOUT', desc: 'Ball momentum is drained almost instantly', color: '#334155' },
+  { id: 'ball_timewarp', name: 'TIME-SLIP ROLLOUT', desc: 'Ball speed surges and stalls in rapid time pulses', color: '#0ea5e9' },
+  { id: 'ball_slingshot', name: 'SLINGSHOT FAIRWAY', desc: 'Periodic bursts launch every ball forward unpredictably', color: '#f97316' },
+  { id: 'ball_homing', name: 'CUP-SEEKING WARHEAD', desc: 'Balls home aggressively toward the cup', color: '#a855f7' },
+  { id: 'ball_lane_snap', name: 'BALL LANE-SNAP', desc: 'Shots are magnetically yanked toward lane edges', color: '#14b8a6' },
+  { id: 'ball_rain', name: 'BALLISTIC RAINSTORM', desc: 'Vertical blasts repeatedly throw balls into the air', color: '#38bdf8' },
+  { id: 'ball_wobble', name: 'WOBBLE-ROLL COLLAPSE', desc: 'A lateral oscillation wrecks every ball line', color: '#eab308' },
+  { id: 'ball_gravity_flip', name: 'GRAVITY POLARITY FLIP', desc: 'Balls are pulled upward instead of down', color: '#6366f1' },
+  { id: 'ball_speed_limit', name: 'ROLLING SPEED LIMIT', desc: 'A severe cap prevents balls from reaching targets', color: '#64748b' },
+  { id: 'ball_speed_burst', name: 'KINETIC DETONATOR', desc: 'Rolling balls accelerate explosively over time', color: '#f43f5e' },
+  { id: 'ball_spin', name: 'SPIN-CONTROL FAILURE', desc: 'Extreme spin bends and destabilizes every shot', color: '#facc15' },
+  { id: 'ball_sticky', name: 'ADHESIVE FAIRWAY', desc: 'Course contact rapidly glues balls to the turf', color: '#78350f' },
+  { id: 'ball_meteor', name: 'METEOR-STRIKE BOUNCE', desc: 'Timed impacts launch balls into high, wild arcs', color: '#fb7185' },
+  { id: 'cup_sidewind', name: 'CUP-SIDEWAYS DRIFT', desc: 'A lateral force sweeps balls across the cup', color: '#06b6d4' },
+  { id: 'cup_swirl', name: 'CUP-SWIRL VORTEX', desc: 'Balls spiral around the lip instead of dropping', color: '#d946ef' },
+  { id: 'cup_vacuum', name: 'CUP VACUUM OVERLOAD', desc: 'An enormous suction field drags balls toward the hole', color: '#c084fc' },
+  { id: 'cup_decoy', name: 'PHANTOM CUP DECOY', desc: 'A false-gravity field repels balls from the real cup', color: '#ef4444' },
+  { id: 'cup_surge', name: 'CUP LIP TIME-SURGE', desc: 'Entry speed requirements swing wildly over time', color: '#f59e0b' },
 ];
 
 const CHAOS_TIER_NAMES = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
@@ -520,6 +555,21 @@ export function rollGocarHolePowers(holeIdx: number): GocarPowerId[] {
     pool[j] = tmp;
   }
   return pool.slice(0, count).map((p) => p.id);
+}
+
+export function scoreGocarAiBallTarget(input: {
+  carDistance: number;
+  cupDistance: number;
+  ballSpeed: number;
+  cupAlignment: number;
+  alreadySinking: boolean;
+  clearLineToCup: boolean;
+}): number {
+  const progress = input.ballSpeed > 2.5 ? input.cupAlignment : 0;
+  const projectedCupDistance = Math.max(0, input.cupDistance - Math.max(0, progress) * Math.min(18, input.ballSpeed * 0.28));
+  const runawayPenalty = progress < -0.15 ? Math.min(28, input.ballSpeed * 0.55) : 0;
+  return input.carDistance + projectedCupDistance * 0.35 + runawayPenalty
+    + (input.clearLineToCup ? 0 : 4.5) + (input.alreadySinking ? 260 : 0);
 }
 
 export function rollGocarBallCount(): number {
