@@ -361,13 +361,44 @@ export type GocarPowerId =
   | 'eagle_eye'
   | 'championship_crown'
   | 'quantum_anchor'
-  | 'hyperdrive_pulse';
+  | 'hyperdrive_pulse'
+  | `chaos_${number}`;
+
+export type GocarChaosFamily =
+  | 'reverse_steering'
+  | 'steering_jam'
+  | 'throttle_surge'
+  | 'boost_drain'
+  | 'car_gravity'
+  | 'car_sidewind'
+  | 'car_spin'
+  | 'car_bounce'
+  | 'car_scale'
+  | 'car_slip'
+  | 'ball_gravity'
+  | 'ball_turbo'
+  | 'ball_drag'
+  | 'ball_sidewind'
+  | 'ball_curve'
+  | 'ball_bounce'
+  | 'ball_shuffle'
+  | 'ball_magnet'
+  | 'ball_repulse'
+  | 'cup_pull'
+  | 'cup_push'
+  | 'cup_speed'
+  | 'obstacle_rush'
+  | 'windmill_chaos'
+  | 'terrain_tilt'
+  | 'random_chaos';
 
 export interface GocarPowerInfo {
   id: GocarPowerId;
   name: string;
   desc: string;
   color: string;
+  chaosFamily?: GocarChaosFamily;
+  chaosTier?: number;
 }
 
 export interface GocarPlayerHud {
