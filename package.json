@@ -14,8 +14,8 @@
     "bench:gocar-spawner": "tsx tests/benchmarkGocarSpawner.ts",
     "bench:gocar-routes": "tsx tests/benchmarkGocarRoutes.ts",
     "bench:gocar-transforms": "tsx tests/benchmarkGocarTransforms.ts",
-    "cf:build": "wrangler pages functions build --outdir=.cache/cloudflare",
-    "cf:dev": "wrangler pages dev dist --ip 0.0.0.0 --port 8788",
+    "cf:build": "wrangler deploy --dry-run --outdir=.cache/cloudflare",
+    "cf:dev": "wrangler dev --ip 0.0.0.0 --port 8788",
     "cf:test": "npm run cf:build && node tests/cloudflareRuntime.mjs"
   },
   "dependencies": {

@@ -166,7 +166,7 @@ test('Netlify rewrites put API/functions ahead of SPA routing', async () => {
 test('client identifies a missing deployment for both a host 404 and an HTML SPA fallback', async () => {
   for (const status of [200, 404]) {
     const client = new PublicDriveClient('', async () => new Response('<html>Website</html>', { status, headers: { 'Content-Type': 'text/html' } }));
-    await assert.rejects(client.listFolder(root), /backend is missing.*Cloudflare Pages Functions/);
+    await assert.rejects(client.listFolder(root), /backend is missing.*Cloudflare Worker backend/);
     await assert.rejects(client.downloadFile(model), /backend is missing/);
   }
   const drive404 = new PublicDriveClient('', async () => new Response(JSON.stringify({ code: 'DRIVE_NOT_FOUND', error: 'Google Drive could not find this item.' }), { status: 404, headers: { 'Content-Type': 'application/json' } }));
