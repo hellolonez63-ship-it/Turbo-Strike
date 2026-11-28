@@ -1,0 +1,36 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+  functions = "netlify/functions"
+
+[build.environment]
+  NODE_VERSION = "24"
+  NPM_FLAGS = "--legacy-peer-deps"
+
+[functions]
+  node_bundler = "esbuild"
+
+# These routes must come BEFORE the SPA catch-all. Query strings are preserved.
+[[redirects]]
+  from = "/api/public-drive/folder"
+  to = "/.netlify/functions/public-drive-folder"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/public-drive/file"
+  to = "/.netlify/functions/public-drive-file"
+  status = 200
+  force = true
+
+# Never turn a missing API endpoint into index.html with a misleading HTTP 200.
+[[redirects]]
+  from = "/api/*"
+  to = "/.netlify/functions/api-not-found"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

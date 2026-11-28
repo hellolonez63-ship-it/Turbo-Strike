@@ -56,7 +56,7 @@ import {
   GOCAR_PROCEDURAL_BALL_COUNT,
   GOCAR_PROFILES,
   GocarWorld,
-  createGocarBallModel,
+  GocarBallModelPool,
   evaluateHoleHeightAndSurface,
   getGocarLaneCenterX,
   getGocarProceduralBallLabel,
@@ -71,6 +71,7 @@ import {
   type HeroCarVisual,
 } from './carModels';
 import { GoalNet } from './goalNet';
+import { TemplateCache } from './templateCache';
 import { HoopsNetSystem } from './hoopsNet';
 import { SoundEngine } from './sound';
 import { fetchAssetBufferViaRelays, sniffBuffer, type AssetBufferKind } from './assetLoader';
@@ -381,7 +382,12 @@ export class ArenaEngine {
   private gocarDriveInventory: DriveInventoryItem[] = [];
   private gocarDriveToken: string | null = null;
   private gocarActiveBallLabel = 'DRIVE BALL';
-  private gocarDriveTemplates = new Map<string, { root: THREE.Object3D; label: string }>();
+  private gocarBallModels = new GocarBallModelPool();
+  private gocarBallShadowGeometry = new THREE.RingGeometry(GOCAR_BALL_R * 0.72, GOCAR_BALL_R * 1.12, 22);
+  private gocarBallShadowMaterials = new Map<number, THREE.MeshBasicMaterial>();
+  private gocarDriveTemplates = new TemplateCache<{ root: THREE.Object3D; label: string }>(
+    3, (tpl) => this.disposeObject3D(tpl.root, true),
+  );
   private gocarDriveSeq = 0;
   private prevSubstepBallPos = new THREE.Vector3();
   private towerRingInstanced: THREE.InstancedMesh | null = null;
@@ -1066,14 +1072,27 @@ export class ArenaEngine {
   }
 
   private disposeObject3D(root: THREE.Object3D, forceDisposeShared = false): void {
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
+    const textures = new Set<THREE.Texture>();
     root.traverse((o) => {
       if (!forceDisposeShared && o.userData?.sharedTemplate) return;
       const mesh = o as THREE.Mesh;
-      if (mesh.geometry) mesh.geometry.dispose();
+      if (mesh.geometry) geometries.add(mesh.geometry);
       if (mesh.material) {
-        (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach((m) => m.dispose());
+        for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+          materials.add(material);
+          if (forceDisposeShared) {
+            for (const value of Object.values(material)) {
+              if (value instanceof THREE.Texture) textures.add(value);
+            }
+          }
+        }
       }
     });
+    geometries.forEach((geometry) => geometry.dispose());
+    materials.forEach((material) => material.dispose());
+    textures.forEach((texture) => texture.dispose());
   }
 
   private clearPendingKickoffModel(): void {
@@ -1088,6 +1107,12 @@ export class ArenaEngine {
     inventory: DriveInventoryItem[],
     accessToken: string | null,
   ): void {
+    for (const gc of this.gocarContestants) {
+      for (const b of gc.balls) {
+        b.preloadSeq++;
+        b.preloadedNextDriveBall = null;
+      }
+    }
     this.gocarDrivePool = [...balls];
     this.gocarDriveInventory = [...inventory];
     this.gocarDriveToken = accessToken;
@@ -1220,7 +1245,7 @@ export class ArenaEngine {
     while (ballState.mesh.children.length > 0) {
       const child = ballState.mesh.children[0];
       ballState.mesh.remove(child);
-      this.disposeObject3D(child);
+      if (!this.gocarBallModels.release(child)) this.disposeObject3D(child);
     }
     newVisual.traverse((o) => {
       const mesh = o as THREE.Mesh;
@@ -1237,19 +1262,24 @@ export class ArenaEngine {
     colorHex: number,
     castShadow: boolean,
     maxAniso: number,
+    withVisual = true,
   ): GocarBallState {
-    const mesh = createGocarBallModel(variant, GOCAR_BALL_R, castShadow, maxAniso);
+    // Physics owns this stable transform; only its visual child is recycled.
+    const mesh = new THREE.Group();
+    if (withVisual) mesh.add(this.gocarBallModels.acquire(variant, GOCAR_BALL_R, castShadow, maxAniso));
     this.scene.add(mesh);
-    const shadowRing = new THREE.Mesh(
-      new THREE.RingGeometry(GOCAR_BALL_R * 0.72, GOCAR_BALL_R * 1.12, 22),
-      new THREE.MeshBasicMaterial({
+    let shadowMaterial = this.gocarBallShadowMaterials.get(colorHex);
+    if (!shadowMaterial) {
+      shadowMaterial = new THREE.MeshBasicMaterial({
         color: colorHex,
         transparent: true,
         opacity: 0.65,
         side: THREE.DoubleSide,
         depthWrite: false,
-      }),
-    );
+      });
+      this.gocarBallShadowMaterials.set(colorHex, shadowMaterial);
+    }
+    const shadowRing = new THREE.Mesh(this.gocarBallShadowGeometry, shadowMaterial);
     shadowRing.rotation.x = -Math.PI / 2;
     this.scene.add(shadowRing);
     return {
@@ -1275,9 +1305,12 @@ export class ArenaEngine {
   private disposeGocarBallState(b: GocarBallState): void {
     this.scene?.remove(b.mesh);
     this.scene?.remove(b.shadowRing);
-    this.disposeObject3D(b.mesh);
-    b.shadowRing.geometry.dispose();
-    b.shadowRing.material.dispose();
+    b.preloadSeq++;
+    b.preloadedNextDriveBall = null;
+    for (const child of [...b.mesh.children]) {
+      b.mesh.remove(child);
+      if (!this.gocarBallModels.release(child)) this.disposeObject3D(child);
+    }
   }
 
   private updateContestantBallSummaryLabel(gc: GocarContestantState): void {
@@ -1375,15 +1408,15 @@ export class ArenaEngine {
   private async getOrBuildDriveTemplate(
     picked: DrivePickedBall,
   ): Promise<{ root: THREE.Object3D; label: string }> {
-    const existing = this.gocarDriveTemplates.get(picked.id);
-    if (existing) return existing;
-    const built = await this.buildDriveBallModel(picked, this.gocarDriveToken);
-    const entry = {
-      root: built.root,
-      label: picked.folderName || picked.name,
-    };
-    this.gocarDriveTemplates.set(picked.id, entry);
-    return entry;
+    const token = this.gocarDriveToken;
+    return this.gocarDriveTemplates.getOrLoad(picked.id, async () => {
+      const built = await this.buildDriveBallModel(picked, token);
+      // Normalize once per imported template, not once per ball/clone/hole.
+      return {
+        root: this.cloneNormalizedModelForGocar(built.root),
+        label: picked.folderName || picked.name,
+      };
+    });
   }
 
   private async preloadNextGocarDriveBall(gc: GocarContestantState, ballState: GocarBallState): Promise<void> {
@@ -1437,7 +1470,7 @@ export class ArenaEngine {
     while (gc.balls.length < targetCount) {
       const nextVar = this.pickDistinctProceduralVariant(gc, prevVariants);
       prevVariants.add(nextVar);
-      gc.balls.push(this.createGocarBallState(nextVar, gc.colorHex, castShadow, maxAniso));
+      gc.balls.push(this.createGocarBallState(nextVar, gc.colorHex, castShadow, maxAniso, false));
     }
 
     gc.activeBallIdx = 0;
@@ -1459,6 +1492,7 @@ export class ArenaEngine {
 
     for (let bi = 0; bi < gc.balls.length; bi++) {
       const b = gc.balls[bi];
+      b.preloadSeq++; // Invalidate work from the previous hole, even when reusing a state.
       const oldVariant = b.proceduralVariant;
       const oldDriveId = b.driveBallId;
       b.sunk = false;
@@ -1473,14 +1507,14 @@ export class ArenaEngine {
       let appliedDrive = false;
       if (hasDrivePool) {
         const pre = b.preloadedNextDriveBall;
+        b.preloadedNextDriveBall = null;
         if (
           pre &&
           pre.id !== oldDriveId &&
           !prevDriveIds?.has(pre.id) &&
           !usedDriveIdsOnGc.has(pre.id)
         ) {
-          b.preloadedNextDriveBall = null;
-          const visual = this.cloneNormalizedModelForGocar(pre.root);
+          const visual = this.cloneNormalizedModelForGocar(pre.root, GOCAR_BALL_R * 2);
           this.replaceGocarBallVisual(b, visual, pre.label, castShadow);
           b.driveBallId = pre.id;
           usedDriveIdsOnGc.add(pre.id);
@@ -1502,7 +1536,7 @@ export class ArenaEngine {
           const poolPick = unused.length > 0 ? unused : nonGcDup;
           if (poolPick.length > 0) {
             const [pickedId, tpl] = poolPick[Math.floor(Math.random() * poolPick.length)];
-            const visual = this.cloneNormalizedModelForGocar(tpl.root);
+            const visual = this.cloneNormalizedModelForGocar(tpl.root, GOCAR_BALL_R * 2);
             this.replaceGocarBallVisual(b, visual, tpl.label, castShadow);
             b.driveBallId = pickedId;
             usedDriveIdsOnGc.add(pickedId);
@@ -1512,10 +1546,9 @@ export class ArenaEngine {
       }
 
       if (!appliedDrive) {
-        const avoidPrev = prevVariants?.has(oldVariant) ? oldVariant : oldVariant;
-        const nextVar = this.pickDistinctProceduralVariant(gc, usedVariantsOnGc, avoidPrev);
+        const nextVar = this.pickDistinctProceduralVariant(gc, usedVariantsOnGc, oldVariant);
         usedVariantsOnGc.add(nextVar);
-        const procMesh = createGocarBallModel(nextVar, GOCAR_BALL_R, castShadow, maxAniso);
+        const procMesh = this.gocarBallModels.acquire(nextVar, GOCAR_BALL_R, castShadow, maxAniso);
         this.replaceGocarBallVisual(b, procMesh, getGocarProceduralBallLabel(nextVar), castShadow);
         b.proceduralVariant = nextVar;
         b.driveBallId = null;
@@ -1531,29 +1564,33 @@ export class ArenaEngine {
             }
           }
           void (async () => {
-            const picked = await this.pickNextDriveBallCandidate(oldDriveId, avoidIds);
-            if (!picked || seq !== b.preloadSeq || this.disposed || !this.isGocarMode()) return;
-            if (gc.holeIndex !== targetHoleIdx) return;
-            // Ensure another ball on the same contestant hasn't claimed this Drive ID meanwhile
-            if (gc.balls.some((otherB) => otherB !== b && otherB.driveBallId === picked.id)) return;
             try {
+              const picked = await this.pickNextDriveBallCandidate(oldDriveId, avoidIds);
+              if (!picked || seq !== b.preloadSeq || this.disposed || !this.isGocarMode()) return;
+              if (gc.holeIndex !== targetHoleIdx) return;
+              // Ensure another ball on the same contestant hasn't claimed this Drive ID meanwhile
+              if (gc.balls.some((otherB) => otherB !== b && otherB.driveBallId === picked.id)) return;
               const tpl = await this.getOrBuildDriveTemplate(picked);
               if (seq !== b.preloadSeq || this.disposed || !this.isGocarMode()) return;
               if (gc.holeIndex !== targetHoleIdx) return;
               if (gc.balls.some((otherB) => otherB !== b && otherB.driveBallId === picked.id)) return;
-              const visual = this.cloneNormalizedModelForGocar(tpl.root);
+              const visual = this.cloneNormalizedModelForGocar(tpl.root, GOCAR_BALL_R * 2);
               this.replaceGocarBallVisual(b, visual, tpl.label, castShadow);
               b.driveBallId = picked.id;
               this.updateContestantBallSummaryLabel(gc);
               this.emitHudSnapshot(true);
             } catch {
               // Keep distinct procedural ball if Drive fetch fails
+            } finally {
+              if (seq === b.preloadSeq && gc.holeIndex === targetHoleIdx && targetHoleIdx + 1 < GOCAR_HOLES) {
+                void this.preloadNextGocarDriveBall(gc, b);
+              }
             }
           })();
         }
       }
 
-      if (hasDrivePool && holeIdx + 1 < GOCAR_HOLES) {
+      if (hasDrivePool && appliedDrive && holeIdx + 1 < GOCAR_HOLES) {
         void this.preloadNextGocarDriveBall(gc, b);
       }
     }
@@ -1628,15 +1665,20 @@ export class ArenaEngine {
             void this.preloadNextGocarDriveBall(gc, ballState);
             continue;
           }
+          const holeIndex = gc.holeIndex;
+          const ballSeq = ++ballState.preloadSeq;
+          const isCurrent = () => seq === this.gocarDriveSeq && !this.disposed && this.isGocarMode() &&
+            this.gocarContestants[ci] === gc && gc.balls[bi] === ballState &&
+            gc.holeIndex === holeIndex && ballState.preloadSeq === ballSeq;
           const picked = await pickDistinctBall(ci * 3 + bi, avoidOnContestant);
-          if (!picked || seq !== this.gocarDriveSeq || this.disposed || !this.isGocarMode()) return;
+          if (!picked || !isCurrent()) return;
 
           const cached = await this.getOrBuildDriveTemplate(picked);
-          if (seq !== this.gocarDriveSeq || this.disposed || !this.isGocarMode()) return;
+          if (!isCurrent()) return;
           const targetGc = this.gocarContestants[ci];
           const targetBall = targetGc?.balls[bi];
           if (!targetGc || !targetBall) return;
-          const visual = this.cloneNormalizedModelForGocar(cached.root);
+          const visual = this.cloneNormalizedModelForGocar(cached.root, GOCAR_BALL_R * 2);
           this.replaceGocarBallVisual(targetBall, visual, cached.label, castShadow);
           targetBall.driveBallId = picked.id;
           this.updateContestantBallSummaryLabel(targetGc);
@@ -2350,6 +2392,7 @@ export class ArenaEngine {
   }
 
   private disposeGocarContestants(): void {
+    this.gocarDriveSeq++;
     for (const gc of this.gocarContestants) {
       for (const b of gc.balls) {
         this.disposeGocarBallState(b);
@@ -9854,8 +9897,11 @@ export class ArenaEngine {
     this.orangeNet?.dispose();
     this.hoopsNet?.dispose();
     this.disposeGocarWorld();
-    this.gocarDriveTemplates.forEach((tpl) => this.disposeObject3D(tpl.root, true));
-    this.gocarDriveTemplates.clear();
+    this.gocarDriveTemplates.dispose();
+    this.gocarBallModels.dispose();
+    this.gocarBallShadowGeometry.dispose();
+    this.gocarBallShadowMaterials.forEach((material) => material.dispose());
+    this.gocarBallShadowMaterials.clear();
 
     this.disposeCarInstances();
     if (this.scene) {

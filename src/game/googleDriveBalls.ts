@@ -1,8 +1,11 @@
+import { publicDriveClient } from './publicDriveClient';
+
 export interface DriveFileItem {
   id: string;
   name: string;
   mimeType: string;
   parents?: string[];
+  resourceKey?: string;
 }
 
 export interface DrivePickedBall {
@@ -100,20 +103,7 @@ export async function driveListPublicFolder(
   folderId: string,
   resourceKey?: string,
 ): Promise<DriveFileItem[]> {
-  const rkParam = resourceKey ? `&resourcekey=${encodeURIComponent(resourceKey)}` : '';
-  const res = await fetch(`/api/public-drive/folder?id=${encodeURIComponent(folderId)}${rkParam}`);
-  if (!res.ok) {
-    let msg = `Failed to read public Drive folder (${res.status})`;
-    try {
-      const body = (await res.json()) as { error?: string };
-      if (body?.error) msg = body.error;
-    } catch {
-      // ignore non-JSON error
-    }
-    throw new Error(msg);
-  }
-  const data = (await res.json()) as { files?: DriveFileItem[] };
-  return Array.isArray(data.files) ? data.files : [];
+  return publicDriveClient.listFolder(folderId, resourceKey);
 }
 
 async function listFolderChildren(
@@ -153,18 +143,7 @@ export async function downloadDriveFileBuffer(
     return await res.arrayBuffer();
   }
 
-  const res = await fetch(`/api/public-drive/file?id=${encodeURIComponent(fileId)}`);
-  if (!res.ok) {
-    let msg = `Failed to download public Drive file (${res.status})`;
-    try {
-      const body = (await res.json()) as { error?: string };
-      if (body?.error) msg = body.error;
-    } catch {
-      // ignore
-    }
-    throw new Error(msg);
-  }
-  return await res.arrayBuffer();
+  return publicDriveClient.downloadFile(fileId);
 }
 
 function pickModelFromChildren(

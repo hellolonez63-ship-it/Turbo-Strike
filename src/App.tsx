@@ -4,7 +4,7 @@ import { ArenaMusicPlayer } from './components/ArenaMusicPlayer';
 import { ArenaEngine } from './game/arenaEngine';
 import { applyCustomFontFiles, resetCustomFonts } from './game/assetLoader';
 import { CAR_CATALOG } from './game/carModels';
-import { getAccessToken, googleSignIn, googleSignOut, initGoogleAuth } from './game/googleAuth';
+import { getAccessToken, googleAuthErrorMessage, googleSignIn, googleSignOut, initGoogleAuth } from './game/googleAuth';
 import {
   extractDriveFolderId,
   pickBallsFromConvertedGlb,
@@ -14,6 +14,7 @@ import {
   type DrivePickedBall,
 } from './game/googleDriveBalls';
 import {
+  DEFAULT_BALL_DRIVE_FOLDER_URL,
   MATCH_DURATION,
   type ArenaMode,
   type BannerState,
@@ -240,15 +241,20 @@ export default function App() {
   const PUBLIC_FOLDER_STORAGE_KEY = 'ts3d_public_drive_folder_url';
   const [publicFolderUrl, setPublicFolderUrl] = useState<string>(() => {
     try {
-      return localStorage.getItem('ts3d_public_drive_folder_url') || '';
+      // Keep saved overrides (including an explicitly cleared folder).
+      return localStorage.getItem(PUBLIC_FOLDER_STORAGE_KEY) ?? DEFAULT_BALL_DRIVE_FOLDER_URL;
     } catch {
-      return '';
+      return DEFAULT_BALL_DRIVE_FOLDER_URL;
     }
   });
   const [driveMode, setDriveMode] = useState<'none' | 'public' | 'oauth'>('none');
   const [driveUser, setDriveUser] = useState<User | null>(null);
   const [needsAuth, setNeedsAuth] = useState(true);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const [authRestoring, setAuthRestoring] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
+  // Memory only; a Firebase user without a Drive OAuth token cannot read the library.
+  const [driveAccessToken, setDriveAccessToken] = useState<string | null>(null);
   const [driveScanning, setDriveScanning] = useState(false);
   const [driveStatus, setDriveStatus] = useState('');
   const [driveBalls, setDriveBalls] = useState<DrivePickedBall[]>([]);
@@ -488,13 +494,24 @@ export default function App() {
     window.addEventListener('drop', onDrop);
 
     const unsubscribeAuth = initGoogleAuth(
-      (user) => {
+      (user, token) => {
+        autoLoadedPublicRef.current = true;
         setDriveUser(user);
+        setDriveAccessToken(token);
         setNeedsAuth(false);
+        setAuthError(null);
+        setAuthRestoring(false);
       },
       () => {
         setDriveUser(null);
+        setDriveAccessToken(null);
         setNeedsAuth(true);
+        setAuthRestoring(false);
+      },
+      (error) => {
+        autoLoadedPublicRef.current = true;
+        setAuthError(googleAuthErrorMessage(error));
+        setAuthRestoring(false);
       },
     );
 
@@ -633,11 +650,11 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (!hud.engineReady || autoLoadedPublicRef.current) return;
+    if (!hud.engineReady || authRestoring || driveUser || authError || isLoggingIn || autoLoadedPublicRef.current) return;
     if (!publicFolderUrl.trim()) return;
     autoLoadedPublicRef.current = true;
     void scanPublicFolderBalls(publicFolderUrl);
-  }, [hud.engineReady, publicFolderUrl, scanPublicFolderBalls]);
+  }, [hud.engineReady, authRestoring, driveUser, authError, isLoggingIn, publicFolderUrl, scanPublicFolderBalls]);
 
   const handleLoadBallUrl = () => {
     const folderId = extractDriveFolderId(ballUrl, false);
@@ -695,19 +712,23 @@ export default function App() {
     }
   }, []);
 
+  // A redirect reloads the page. Resume Drive loading only after both auth
+  // restoration and the new game engine are ready; do not start the public reader.
+  useEffect(() => {
+    if (!hud.engineReady || !driveUser || !driveAccessToken) return;
+    void scanAndPickDriveBalls(driveAccessToken);
+  }, [hud.engineReady, driveUser, driveAccessToken, scanAndPickDriveBalls]);
+
   const handleGoogleLogin = async () => {
+    autoLoadedPublicRef.current = true;
     setIsLoggingIn(true);
-    setDriveStatus('');
+    setAuthError(null);
+    setDriveStatus('Opening Google in this tab. The game will reload when you return.');
     try {
-      const result = await googleSignIn();
-      if (result) {
-        setDriveUser(result.user);
-        setNeedsAuth(false);
-        await scanAndPickDriveBalls(result.accessToken);
-      }
+      await googleSignIn();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Sign-in cancelled';
-      setDriveStatus(msg);
+      setDriveStatus('');
+      setAuthError(googleAuthErrorMessage(err));
     } finally {
       setIsLoggingIn(false);
     }
@@ -745,7 +766,8 @@ export default function App() {
 
   const handleClearPublicFolder = () => {
     try {
-      localStorage.removeItem(PUBLIC_FOLDER_STORAGE_KEY);
+      // Persist an opt-out so clearing does not restore the default on reload.
+      localStorage.setItem(PUBLIC_FOLDER_STORAGE_KEY, '');
     } catch {
       // ignore
     }
@@ -764,6 +786,7 @@ export default function App() {
   const handleGoogleLogout = async () => {
     await googleSignOut();
     setDriveUser(null);
+    setDriveAccessToken(null);
     setNeedsAuth(true);
     if (driveMode === 'oauth') {
       setDriveMode('none');
@@ -1804,15 +1827,25 @@ export default function App() {
                 <div className="mt-1">
                   <button
                     type="button"
-                    disabled={isLoggingIn}
+                    disabled={isLoggingIn || authRestoring}
                     onClick={handleGoogleLogin}
                     className="w-full cursor-pointer rounded border border-white/15 bg-[#0b1328] px-2.5 py-1.5 text-[10px] font-semibold tracking-wider text-slate-300 uppercase transition-colors hover:border-sky-400/50 hover:text-white disabled:opacity-50"
                   >
-                    {isLoggingIn ? 'Signing in...' : 'Or Sign in with Google (Private Drive)'}
+                    {authRestoring ? 'Checking Google sign-in...' : isLoggingIn ? 'Opening Google...' : 'Sign in with Google — Same Tab (No Popup)'}
                   </button>
+                  <p className="mt-1 text-[11px] text-slate-400">
+                    Opens Google in this tab, then returns to the game. Sign in before starting a match.
+                    {' '}In the embedded preview,{' '}
+                    <a href={window.location.href} target="_blank" rel="noopener noreferrer" className="text-sky-300 underline">
+                      open the game in a new tab
+                    </a>{' '}first.
+                  </p>
                 </div>
               )}
 
+              {authError && (
+                <div role="alert" className="mt-1.5 text-[11px] text-amber-200">{authError}</div>
+              )}
               {driveStatus && (
                 <div className="mt-1.5 text-[11px] text-sky-200">{driveStatus}</div>
               )}
@@ -1939,10 +1972,6 @@ export default function App() {
         menuOpen={menuOpen}
         uiHidden={uiHidden}
         autoPlayTrigger={musicPlayTrigger}
-        onDriveAuthSync={(user) => {
-          setDriveUser(user);
-          setNeedsAuth(false);
-        }}
       />
     </div>
   );
