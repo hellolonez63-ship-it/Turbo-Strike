@@ -69,6 +69,7 @@ export const CAR_CATALOG: ReadonlyArray<CarModelInfo> = [
   { id: 'nightfall', name: 'NIGHTFALL', subtitle: 'Midnight grand coupe · floating rear aero', tag: 'LUXE', shopPrice: 4000 },
   { id: 'atlas_xr', name: 'ATLAS XR', subtitle: 'Six-wheel expedition rig · modular cargo deck', tag: 'EXPEDITION', shopPrice: 3600 },
   { id: 'pulse_interceptor', name: 'PULSE INTERCEPTOR', subtitle: 'Formula-derived pursuit car · active fin kit', tag: 'ELITE', shopPrice: 5200 },
+  { id: 'octane', name: 'OCTANE', subtitle: 'Classic rally coupe · sculpted canopy, flared fenders & rear wing', tag: 'CLASSIC', shopPrice: 3600 },
 ];
 
 export interface WheelPlacement {
@@ -521,6 +522,80 @@ function buildModelSpec(id: CarModelId): CarModelGeometries {
     for (const hx of [-0.94, -0.66, 0.66, 0.94]) {
       head.push(place(new THREE.CylinderGeometry(0.11, 0.11, 0.1, 12), hx, 0.18, -2.53, Math.PI / 2));
     }
+  } else if (shapeId === 'octane') {
+    // 8. OCTANE — enclosed rally coupe silhouette from the supplied reference.
+    wheels = [
+      { x: -1.22, y: -0.46, z: -1.43, radius: 0.61, width: 0.48, isFront: true },
+      { x: 1.22, y: -0.46, z: -1.43, radius: 0.61, width: 0.48, isFront: true },
+      { x: -1.24, y: -0.43, z: 1.42, radius: 0.64, width: 0.54, isFront: false },
+      { x: 1.24, y: -0.43, z: 1.42, radius: 0.64, width: 0.54, isFront: false },
+    ];
+    wheelSpokes = 5;
+    body.push(
+      extrudeSmoothProfile((s) => {
+        s.moveTo(2.42, -0.17);
+        s.quadraticCurveTo(2.42, 0.16, 2.08, 0.27);
+        s.lineTo(1.52, 0.34);
+        s.quadraticCurveTo(1.11, 0.39, 0.82, 0.69);
+        s.quadraticCurveTo(0.35, 1.27, -0.37, 1.29);
+        s.quadraticCurveTo(-1.08, 1.19, -1.4, 0.65);
+        s.quadraticCurveTo(-1.62, 0.37, -2.18, 0.32);
+        s.quadraticCurveTo(-2.42, 0.25, -2.44, -0.17);
+        s.closePath();
+      }, 1.94, 0.14, 0.11, 4),
+    );
+    // Sculpted flared arches frame the four planted tires like the supplied Octane photo.
+    for (const side of [-1, 1]) {
+      for (const z of [-1.43, 1.42]) {
+        body.push(place(new THREE.TorusGeometry(0.7, 0.12, 10, 28), side * 1.05, -0.3, z, 0, Math.PI / 2));
+      }
+      // Side skirts and dark sill details.
+      body.push(place(new THREE.BoxGeometry(0.16, 0.25, 1.42), side * 0.98, -0.18, 0.02));
+      dark.push(place(new THREE.BoxGeometry(0.07, 0.12, 0.82), side * 1.065, 0.0, 0.05));
+      // Tinted side glass and compact rally mirrors.
+      glass.push(extrudeSideProfile([
+        [-0.97, 0.58], [-0.52, 1.07], [0.02, 1.12], [0.43, 0.72], [0.66, 0.58],
+      ], 0.045, 0.015, 0.01, 1, side * 0.79));
+      dark.push(place(new THREE.BoxGeometry(0.24, 0.1, 0.22), side * 0.98, 0.68, -0.98, 0, side * 0.15));
+      body.push(place(new THREE.BoxGeometry(0.23, 0.13, 0.18), side * 1.03, 0.71, -0.98));
+    }
+    // Broad, dark panoramic windshield / roof glass, leaving the bright Octane roofline visible.
+    glass.push(
+      extrudeSmoothProfile((s) => {
+        s.moveTo(0.72, 0.56);
+        s.quadraticCurveTo(0.26, 1.13, -0.42, 1.15);
+        s.quadraticCurveTo(-0.94, 1.08, -1.18, 0.61);
+        s.lineTo(-0.88, 0.57);
+        s.lineTo(0.48, 0.55);
+        s.closePath();
+      }, 1.36, 0.035, 0.025, 2),
+    );
+    // Front grille, low bumper, roof details, rear engine vents and raised spoiler.
+    dark.push(
+      place(new THREE.BoxGeometry(1.12, 0.18, 0.12), 0, 0.0, -2.34),
+      place(new THREE.BoxGeometry(2.34, 0.16, 0.2), 0, -0.14, -2.31),
+      place(new THREE.BoxGeometry(0.12, 0.54, 0.18), -0.7, 0.84, 1.84, -0.08),
+      place(new THREE.BoxGeometry(0.12, 0.54, 0.18), 0.7, 0.84, 1.84, 0.08),
+      place(new THREE.BoxGeometry(2.28, 0.13, 0.48), 0, 1.32, 1.93, 0.08),
+      place(new THREE.BoxGeometry(1.06, 0.07, 0.52), 0, 0.49, 1.43),
+    );
+    for (let vent = 0; vent < 4; vent++) {
+      dark.push(place(new THREE.BoxGeometry(0.72, 0.025, 0.045), 0, 0.54 + vent * 0.025, 1.26 + vent * 0.1));
+    }
+    rim.push(
+      place(new THREE.CylinderGeometry(0.1, 0.1, 0.36, 12), -0.42, 0.48, 1.95, Math.PI / 2),
+      place(new THREE.CylinderGeometry(0.1, 0.1, 0.36, 12), 0.42, 0.48, 1.95, Math.PI / 2),
+      place(new THREE.BoxGeometry(0.82, 0.12, 0.16), 0, -0.02, 2.31),
+    );
+    glow.push(
+      place(new THREE.BoxGeometry(0.5, 0.12, 0.08), -0.9, 0.2, -2.24),
+      place(new THREE.BoxGeometry(0.5, 0.12, 0.08), 0.9, 0.2, -2.24),
+      place(new THREE.BoxGeometry(1.82, 0.1, 0.08), 0, 0.27, 2.29),
+    );
+    head.push(
+      place(new THREE.BoxGeometry(0.38, 0.18, 0.1), -0.91, 0.23, -2.23, 0, -0.08),
+      place(new THREE.BoxGeometry(0.38, 0.18, 0.1), 0.91, 0.23, -2.23, 0, 0.08),
+    );
   } else if (shapeId === 'octane_x') {
     // 3. TURBO BUGGY — Open-Wheel Arena Stunt Racer
     wheels = [
