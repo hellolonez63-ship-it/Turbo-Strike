@@ -3,7 +3,7 @@ Hello! This is a Project called "Turbo Strike" With the help of arena ai, we are
 
 **Turbo-Strike** is a high-speed, browser-based action game built with modern web technologies. Designed for instant playability and smooth frame rates, it delivers responsive controls and fast-paced combat directly in the browser with zero downloads required.
 
-🔗 **Play Live:** [Insert your Cloudflare Pages / Live URL here]
+🔗 **Play Live:** [Turbo-Strike.hellolonez63.workers.dev]
 
 ---
 
