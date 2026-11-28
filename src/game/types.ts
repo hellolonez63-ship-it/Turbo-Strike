@@ -77,7 +77,27 @@ export type CarModelId =
   | 'nightfall'
   | 'atlas_xr'
   | 'pulse_interceptor'
-  | 'octane';
+  | 'octane'
+  | 'fennec'
+  | 'breakout'
+  | 'merc'
+  | 'scarab'
+  | 'takumi'
+  | 'aftershock'
+  | 'gizmo'
+  | 'xdevil'
+  | 'paladin'
+  | 'venom'
+  | 'masamune'
+  | 'backfire'
+  | 'hotshot'
+  | 'road_hog'
+  | 'endo'
+  | 'jager_619'
+  | 'mantis'
+  | 'twinzer'
+  | 'cyclone'
+  | 'dingo';
 
 export const BASE_BALL_R = 3.1;
 export const GOCAR_HOLES = 20;

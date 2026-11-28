@@ -2,11 +2,21 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { CAR_CATALOG, createHeroCarVisual, getCarModelGeometries } from '../src/game/carModels';
-import { GOAL_EXPLOSIONS, WHEEL_STYLES, createStarterGarageSave, loadGarageSave } from '../src/game/garageCatalog';
+import { GARAGE_SAVE_KEY, GOAL_EXPLOSIONS, LEGACY_GARAGE_SAVE_KEY, STARTER_CREDITS, WHEEL_STYLES, createStarterGarageSave, loadGarageSave } from '../src/game/garageCatalog';
 import { purchaseGarageItem } from '../src/game/garageStore';
 
-test('garage offers sixteen paid body designs, sixty-two wheel designs, and twenty-five goal effects', () => {
-  assert.equal(CAR_CATALOG.length - 7, 16);
+const ROCKET_LEAGUE_CAR_IDS = [
+  'fennec', 'breakout', 'merc', 'scarab', 'takumi', 'aftershock', 'gizmo', 'xdevil',
+  'paladin', 'venom', 'masamune', 'backfire', 'hotshot', 'road_hog', 'endo',
+  'jager_619', 'mantis', 'twinzer', 'cyclone', 'dingo',
+] as const;
+
+test('garage offers 36 paid body designs, sixty-two wheel designs, and twenty-five goal effects', () => {
+  assert.equal(CAR_CATALOG.length - 7, 36);
+  assert.equal(ROCKET_LEAGUE_CAR_IDS.length, 20);
+  assert.ok(ROCKET_LEAGUE_CAR_IDS.every((id) => CAR_CATALOG.some((body) => body.id === id)));
+  const rosterPrice = ROCKET_LEAGUE_CAR_IDS.reduce((sum, id) => sum + (CAR_CATALOG.find((body) => body.id === id)?.shopPrice ?? 0), 0);
+  assert.ok(rosterPrice <= STARTER_CREDITS, 'the starter balance should cover all 20 Rocket League cars');
   assert.equal(WHEEL_STYLES.length, 62);
   assert.equal(GOAL_EXPLOSIONS.length, 25);
   for (const catalog of [CAR_CATALOG, WHEEL_STYLES, GOAL_EXPLOSIONS]) {
@@ -17,7 +27,7 @@ test('garage offers sixteen paid body designs, sixty-two wheel designs, and twen
   assert.ok(CAR_CATALOG.slice(7).every((body) => (body.shopPrice ?? 0) > 0));
 });
 
-test('all sixteen shop bodies resolve to unique buildable 3D variants and custom wheels equip', () => {
+test('all 36 shop bodies resolve to buildable 3D variants and custom wheels equip', () => {
   for (const body of CAR_CATALOG.slice(7)) {
     const geometry = getCarModelGeometries(body.id);
     assert.equal(geometry.id, body.id);
@@ -56,9 +66,36 @@ test('shop transactions debit authoritative prices and reject repeats, mismatche
   assert.equal(purchaseGarageItem({ ...starter, credits: 0 }, 'body', body.id), null);
 });
 
-test('garage starts with credits and starter cosmetics, and degrades safely without browser storage', () => {
+test('legacy garage saves receive the new starter balance without losing inventory', () => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map<string, string>([[LEGACY_GARAGE_SAVE_KEY, JSON.stringify({
+    ...createStarterGarageSave(), credits: 5000, ownedBodies: ['stinger_x'], equippedBody: 'stinger_x',
+  })]]);
+  const testStorage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+    removeItem: (key: string) => { values.delete(key); },
+    clear: () => values.clear(),
+    key: (index: number) => [...values.keys()][index] ?? null,
+    get length() { return values.size; },
+  } satisfies Storage;
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: testStorage });
+  try {
+    const migrated = loadGarageSave();
+    assert.equal(migrated.credits, 1_000_000);
+    assert.deepEqual(migrated.ownedBodies, ['stinger_x']);
+    assert.equal(migrated.equippedBody, 'stinger_x');
+    assert.equal(localStorage.getItem(GARAGE_SAVE_KEY), null);
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+  }
+});
+
+test('garage starts with one million credits and starter cosmetics', () => {
   const starter = createStarterGarageSave();
-  assert.equal(starter.credits, 5000);
+  assert.equal(starter.credits, 1_000_000);
+  assert.equal(STARTER_CREDITS, 1_000_000);
   assert.ok(starter.ownedWheels.length > 0);
   assert.ok(starter.ownedExplosions.length > 0);
   assert.equal(starter.equippedBody, 'apex_gt');
