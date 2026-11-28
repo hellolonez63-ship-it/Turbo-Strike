@@ -122,8 +122,23 @@ export class BaseballContestant {
     this.game.record(result); this.rollVersion++; this.vel.set(0, 0, 0);
     this.phase = this.game.complete ? 'done' : 'pause'; this.timer = 0; this.mesh.position.copy(this.pos); return true;
   }
+  private moveAiBatter(dt: number, difficulty: Readonly<DifficultyProfile>): void {
+    const center = baseballFieldX(this.index);
+    // Settle into a stance, step toward the pitch, then follow through/back away.
+    const targetX = this.phase === 'pitch' ? this.pos.x : center + Math.sin(this.index * 1.7 + this.game.pitches) * 1.6;
+    const targetZ = this.phase === 'pitch' ? 52 : 56;
+    const c = this.car;
+    c.vel.x += THREE.MathUtils.clamp((targetX - c.pos.x) * 10 - c.vel.x * 6, -18, 18) * dt;
+    c.vel.z += THREE.MathUtils.clamp((targetZ - c.pos.z) * 10 - c.vel.z * 6, -18, 18) * dt;
+    const speed = Math.hypot(c.vel.x, c.vel.z), cap = 5 * difficulty.movement;
+    if (speed > cap) { c.vel.x *= cap / speed; c.vel.z *= cap / speed; }
+    c.pos.x = THREE.MathUtils.clamp(c.pos.x + c.vel.x * dt, center - 10, center + 10);
+    c.pos.z = THREE.MathUtils.clamp(c.pos.z + c.vel.z * dt, 46, 60);
+    c.pos.y = 1.05; c.vel.y = 0; c.grounded = true;
+  }
   step(dt: number, swing: boolean, ai = false, difficulty: Readonly<DifficultyProfile> = difficultyProfile('normal')): boolean {
-    if (this.game.complete) return false;
+    if (this.game.complete) { if (ai) this.car.vel.set(0, 0, 0); return false; }
+    if (ai) this.moveAiBatter(dt, difficulty);
     this.timer += dt; this.swingFlash = Math.max(0, this.swingFlash - dt);
     if (this.phase === 'ready') {
       if (this.timer >= 1.5) { this.phase = 'pitch'; this.timer = 0; this.vel.set(0, 0, 25 + this.game.pitches % 3 * 2); }
