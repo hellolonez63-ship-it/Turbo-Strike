@@ -14,8 +14,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { type User } from 'firebase/auth';
-import { getAccessToken, googleSignIn } from '../game/googleAuth';
+import { getAccessToken, googleAuthErrorMessage, googleSignIn } from '../game/googleAuth';
 import { fetchDriveAudioBlobUrl, listDriveAudioTracks } from '../game/googleDriveAudio';
 
 const DEFAULT_TRACK_URL = '/assets/aistudio/Check_The_Snails_Funk__Slowed__128k_deb18a47.m4a';
@@ -58,14 +57,12 @@ interface ArenaMusicPlayerProps {
   menuOpen: boolean;
   uiHidden: boolean;
   autoPlayTrigger?: number;
-  onDriveAuthSync?: (user: User) => void;
 }
 
 export function ArenaMusicPlayer({
   menuOpen,
   uiHidden,
   autoPlayTrigger = 0,
-  onDriveAuthSync,
 }: ArenaMusicPlayerProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -303,15 +300,11 @@ export function ArenaMusicPlayer({
     setDriveLoading(true);
     setDriveNote('');
     try {
-      let token = await getAccessToken();
+      const token = await getAccessToken();
       if (!token) {
-        const res = await googleSignIn();
-        if (!res) {
-          setDriveLoading(false);
-          return;
-        }
-        token = res.accessToken;
-        onDriveAuthSync?.(res.user);
+        setDriveNote('Opening Google in this tab. After returning, select Drive music again.');
+        await googleSignIn();
+        return;
       }
       const driveTracks = await listDriveAudioTracks(token);
       if (!driveTracks.length) {
@@ -334,7 +327,7 @@ export function ArenaMusicPlayer({
       setDriveNote(`Loaded ${driveTracks.length} tracks from Drive`);
       setExpanded(true);
     } catch (err) {
-      setDriveNote(err instanceof Error ? err.message : 'Drive audio lookup failed');
+      setDriveNote(googleAuthErrorMessage(err));
     } finally {
       setDriveLoading(false);
     }

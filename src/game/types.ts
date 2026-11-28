@@ -57,6 +57,8 @@ export const GOCAR_HOLES = 20;
 export const GOCAR_BALL_R = 2.15;
 export const DEFAULT_BALL_DRIVE_URL =
   'https://drive.google.com/file/d/1bNPAigqaJk9IlYEkFFN9f4CUCC0V5cM6/view?usp=drive_link';
+export const DEFAULT_BALL_DRIVE_FOLDER_URL =
+  'https://drive.google.com/drive/folders/1f6b8UQS_PsVeE910exIAwy15oEmFJbP4';
 export const MATCH_DURATION = 180;
 export const REPLAY_MAX_SEC = 4.8;
 export const BASE_BALL_MAX_SPEED = 115;
