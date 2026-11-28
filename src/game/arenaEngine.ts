@@ -1,3 +1,4 @@
+import { avoidTennisServeLane, recoverAiMotion, tennisChaser, tennisCoverTarget } from './aiMovement';
 import { difficultyProfile, difficultyAimError, parseDifficulty, tuneAiControls, type AiDifficulty } from './difficulty';
 import * as THREE from 'three';
 import { BaseballContestant, baseballFieldX, BASEBALL_PITCHES, isBatSport, opposite, TENNIS_FORMATS, TENNIS_NET_HEIGHT, TennisGame } from './batSports';
@@ -585,6 +586,7 @@ export class ArenaEngine {
     this.renderer.setSize(width, height, false);
   }
 
+  private aiMovementInput: CarInput = { throttle: 0, steer: 0, jump: false, boost: false, drift: false };
   private aiDifficulty: AiDifficulty = 'normal';
   private difficultyInput: CarInput = { throttle: 0, steer: 0, jump: false, boost: false, drift: false };
 
@@ -5165,6 +5167,9 @@ export class ArenaEngine {
     if (!car.isPlayer && this.getDifficulty() !== 'normal') {
       input = tuneAiControls(input, difficultyProfile(this.aiDifficulty), car.idx, this.playElapsed || 0, this.difficultyInput);
     }
+    if (!car.isPlayer && !this.isGocarMode()) {
+      input = recoverAiMotion(car, input, dt, this.aiMovementInput);
+    }
     const infBoost = this.hasInfBoostMode();
     const superFlight = this.hasSuperFlightMode();
     const isPinball = this.isPinballMode();
@@ -6676,6 +6681,7 @@ export class ArenaEngine {
       c.hitCooldown = 0;
       c.isBoosting = false;
       c.aiInputReady = false;
+      c.aiStallTime = c.aiRecoveryTime = 0;
       c.wheelSpin = 0;
       c.steerVisual = 0;
     }
@@ -6791,6 +6797,7 @@ export class ArenaEngine {
         const col = slot % cols, row = Math.floor(slot / cols);
         car.pos.set((col - (cols - 1) / 2) * (60 / cols), 1.05, side * (rows === 1 ? 40 : 22 + row * 18));
         car.vel.set(0, 0, 0); car.quat.setFromAxisAngle(_yAxis, side > 0 ? 0 : Math.PI);
+        car.aiStallTime = car.aiRecoveryTime = 0;
         car.grounded = true; car.groundNormal.set(0, 1, 0); car.boost = 100; car.jumpsLeft = 2; car.flipTimer = car.hitCooldown = 0;
       }
     }
@@ -6876,21 +6883,33 @@ export class ArenaEngine {
     const flight = Math.max(0, (this.ball.vel.y + Math.sqrt(this.ball.vel.y ** 2 + 35 * Math.max(0, this.ball.pos.y - this.ball.radius))) / 17.5);
     const lead = (1 - Math.exp(-0.07 * flight)) / 0.07;
     const landing = { x: this.ball.pos.x + this.ball.vel.x * lead, z: this.ball.pos.z + this.ball.vel.z * lead };
-    const sideTeam: TeamId = this.ball.pos.z >= 0 ? 'blue' : 'orange';
-    const aimX = THREE.MathUtils.clamp(landing.x, -33, 33), aimZ = THREE.MathUtils.clamp(Math.abs(landing.z), 7, 60);
-    let chaser = -1, best = Infinity;
-    for (const car of this.cars) if (car.team === sideTeam) { const d = (car.pos.x - aimX) ** 2 + (Math.abs(car.pos.z) - aimZ) ** 2; if (d < best) { best = d; chaser = car.idx; } }
-    const perTeam = Math.max(1, this.cars.length / 2), cols = Math.min(4, perTeam);
+    const receivingTeam = opposite(this.tennisGame.lastHit);
+    // After a legal bounce, meet the ball's next short segment, not its distant second landing.
+    const bounced = this.tennisGame.bounces > 0;
+    const aimX = THREE.MathUtils.clamp(bounced ? this.ball.pos.x + this.ball.vel.x * 0.18 : landing.x, -33, 33);
+    const aimZ = THREE.MathUtils.clamp(Math.abs(bounced ? this.ball.pos.z + this.ball.vel.z * 0.18 : landing.z), 7, 61);
+    // Select a receiver before net crossing, without reserving a distant ball for an idle human.
+    const chaser = tennisChaser(this.cars, receivingTeam, aimX, aimZ);
+    const perTeam = Math.max(1, this.cars.length / 2);
     for (const car of this.cars) {
       let input: CarInput;
       if (car.isPlayer) input = this.getPlayerInput();
       else {
         const side = car.team === 'blue' ? 1 : -1, slot = car.idx % perTeam;
-        const receiving = car.idx === chaser && car.team !== this.tennisGame.lastHit;
+        const receiving = car.idx === chaser;
         const waitForServe = this.tennisGame.serve && this.tennisGame.bounces === 0;
-        const x = receiving ? aimX + difficultyAimError(difficultyProfile(this.aiDifficulty), car.idx, this.batSportsTime) : (slot % cols - (cols - 1) / 2) * (60 / cols);
-        const z = receiving ? side * Math.min(67, aimZ + (waitForServe ? 14 : 2)) : side * (30 + Math.floor(slot / cols) * 16);
-        input = driveSportsTarget(car, x, z, receiving && !waitForServe && this.ball.pos.y < 11 && car.pos.distanceTo(this.ball.pos) < 13, 24 * difficultyProfile(this.aiDifficulty).movement);
+        const cover = tennisCoverTarget(slot, perTeam, side, aimX, aimZ);
+        if (receiving) {
+          cover.x = aimX + difficultyAimError(difficultyProfile(this.aiDifficulty), car.idx, this.batSportsTime);
+          cover.z = side * Math.min(65, aimZ + (waitForServe ? 11 : 1));
+        }
+        if (waitForServe && car.team === receivingTeam) {
+          // Grounded cars also touch the ball: keep the whole receiving formation out
+          // of the serve's landing corridor until its mandatory first bounce.
+          avoidTennisServeLane(cover, aimX, aimZ, side, slot);
+        }
+        const close = Math.hypot(car.pos.x - this.ball.pos.x, car.pos.z - this.ball.pos.z) < 6.5;
+        input = driveSportsTarget(car, cover.x, cover.z, receiving && !waitForServe && close && this.ball.pos.y < 10 && this.ball.vel.y < 0, 28 * difficultyProfile(this.aiDifficulty).movement);
       }
       this.updateCar(car, input, dt);
       const side = car.team === 'blue' ? 1 : -1;
@@ -7028,11 +7047,14 @@ export class ArenaEngine {
     landing.x += difficultyAimError(difficulty, car.idx, this.playElapsed || 0);
     landing.z += difficultyAimError(difficulty, car.idx + 3, this.playElapsed || 0);
     const incoming = volleySector(landing.x, landing.z) === car.idx && Math.hypot(landing.x, landing.z) >= VOLLEY_INNER_RADIUS;
-    const home = sectorPosition(car.idx, 52);
+    const angle = car.idx * Math.PI * 2 / SPORTS_FFA_COUNT;
+    const radial = THREE.MathUtils.clamp(Math.hypot(landing.x, landing.z), 34, 64);
+    const lateral = THREE.MathUtils.clamp((landing.x * Math.cos(angle) - landing.z * Math.sin(angle)) * 0.16, -4, 4);
+    const home = { x: Math.sin(angle) * radial + Math.cos(angle) * lateral, z: Math.cos(angle) * radial - Math.sin(angle) * lateral };
     const r = Math.hypot(landing.x, landing.z) || 1;
     const targetX = incoming ? landing.x + landing.x / r * 1.5 : home.x;
     const targetZ = incoming ? landing.z + landing.z / r * 1.5 : home.z;
-    const close = Math.hypot(this.ball.pos.x - car.pos.x, this.ball.pos.z - car.pos.z) < 10;
+    const close = Math.hypot(this.ball.pos.x - car.pos.x, this.ball.pos.z - car.pos.z) < 6.5;
     return driveSportsTarget(car, targetX, targetZ, incoming && close && this.ball.pos.y < 9.5 && this.ball.vel.y < 0, (8 + car.idx * 0.7) * difficulty.movement);
   }
 
@@ -7096,6 +7118,7 @@ export class ArenaEngine {
         c.pos.set(p.x, 1.05, p.z);
         c.quat.setFromAxisAngle(_yAxis, c.idx * Math.PI * 2 / SPORTS_FFA_COUNT);
       }
+      c.aiStallTime = c.aiRecoveryTime = 0;
       c.lastInput = { ...IDLE_CAR_INPUT };
     }
     this.ball.mesh.position.copy(this.ball.pos);
@@ -7134,24 +7157,8 @@ export class ArenaEngine {
     const targetX = incoming ? THREE.MathUtils.clamp(b.pos.x + b.vel.x * lead * difficulty.anticipation + difficultyAimError(difficulty, car.idx, this.playElapsed || 0), -31, 31) : b.pos.x * 0.5;
     const landingZ = THREE.MathUtils.clamp((b.pos.z + b.vel.z * lead) * side + 2, 7, 54);
     const targetZ = incoming ? side * landingZ : side * 28;
-    _fwd.set(0, 0, -1).applyQuaternion(car.quat);
-    const dx = targetX - car.pos.x, dz = targetZ - car.pos.z;
-    const distance = Math.hypot(dx, dz);
-    const desired = Math.atan2(-dx, -dz);
-    const yaw = Math.atan2(-_fwd.x, -_fwd.z);
-    const angle = Math.atan2(Math.sin(desired - yaw), Math.cos(desired - yaw));
-    const close = Math.hypot(b.pos.x - car.pos.x, b.pos.z - car.pos.z) < 10;
-    const reverse = Math.abs(angle) > Math.PI / 2;
-    const steering = reverse ? -(angle - Math.sign(angle) * Math.PI) : angle;
-    const targetSpeed = Math.min(28 * difficulty.movement, Math.max(0, distance - 0.8) * 2.4) * (reverse ? -1 : 1);
-    const forwardSpeed = car.vel.dot(_fwd);
-    return {
-      throttle: THREE.MathUtils.clamp((targetSpeed - forwardSpeed) / 12, -1, 1),
-      steer: THREE.MathUtils.clamp(steering * 2.2, -1, 1),
-      boost: distance > 30 && !reverse && Math.abs(angle) < 0.35,
-      drift: Math.abs(steering) > 1.15,
-      jump: ownSide && close && b.pos.y < 9.5 && b.vel.y < 0 && car.grounded,
-    };
+    const close = Math.hypot(b.pos.x - car.pos.x, b.pos.z - car.pos.z) < 6.5;
+    return driveSportsTarget(car, targetX, targetZ, ownSide && close && b.pos.y < 9.5 && b.vel.y < 0, 28 * difficulty.movement);
   }
 
   private finishSportsMatch(): void {

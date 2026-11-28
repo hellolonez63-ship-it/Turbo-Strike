@@ -1,5 +1,8 @@
 # AI difficulty — v0.6.0
 
+For the common movement corrections applied at every level in v0.6.1, see
+[Active AI movement](ai-movement.md). Normal now includes those corrections.
+
 The main menu now has **AI Difficulty · Every Mode** with **Easy, Normal, Hard,
 Expert**. One global selection applies to all local AI rivals **and teammates**,
 including every soccer mutation, Hoops/Tower/Pinball, all five Mystery arenas,

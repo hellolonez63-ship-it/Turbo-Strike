@@ -54,24 +54,8 @@ export function constrainVolleySector(pos: THREE.Vector3, vel: THREE.Vector3, in
   }
 }
 
-/** Reusable steering controller with braking and correct reverse-steering geometry. */
-export function driveSportsTarget(car: CarState, x: number, z: number, jump = false, maxSpeed = 30): CarInput {
-  const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(car.quat);
-  const dx = x - car.pos.x, dz = z - car.pos.z;
-  const distance = Math.hypot(dx, dz);
-  const desired = Math.atan2(-dx, -dz), yaw = Math.atan2(-fwd.x, -fwd.z);
-  const angle = Math.atan2(Math.sin(desired - yaw), Math.cos(desired - yaw));
-  const reverse = Math.abs(angle) > Math.PI / 2;
-  const steering = reverse ? -(angle - Math.sign(angle) * Math.PI) : angle;
-  const targetSpeed = Math.min(maxSpeed, Math.max(0, distance - 0.8) * 2.4) * (reverse ? -1 : 1);
-  return {
-    throttle: THREE.MathUtils.clamp((targetSpeed - car.vel.dot(fwd)) / 12, -1, 1),
-    steer: THREE.MathUtils.clamp(steering * 2.2, -1, 1),
-    boost: distance > 30 && !reverse && Math.abs(angle) < 0.35,
-    drift: Math.abs(steering) > 1.15,
-    jump: jump && car.grounded,
-  };
-}
+// Retain the existing sports-controller API for callers and tests.
+export { driveToTarget as driveSportsTarget } from './aiMovement';
 export function volleyLanding(pos: THREE.Vector3, vel: THREE.Vector3, radius = BASE_BALL_R): { x: number; z: number } {
   const time = Math.max(0, (vel.y + Math.sqrt(Math.max(0, vel.y ** 2 + 2 * VOLLEY_GRAVITY * Math.max(0, pos.y - radius)))) / VOLLEY_GRAVITY);
   const lead = (1 - Math.exp(-0.07 * Math.min(5, time))) / 0.07;
@@ -107,6 +91,7 @@ export class BowlingRival {
     this.car.pos.set(cx, 1.05, 43); this.car.vel.set(0, 0, 0);
     const aim = Math.sin(this.index * 7.37 + this.game.frame * 3.71 + this.game.roll * 1.9) * this.difficulty.bowlingSpread;
     this.car.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), aim);
+    this.car.aiStallTime = this.car.aiRecoveryTime = 0;
     this.car.grounded = true; this.car.groundNormal.set(0, 1, 0); this.car.boost = 100;
     this.car.jumpsLeft = 2; this.car.flipTimer = 0; this.car.isBoosting = false;
     this.mesh.position.copy(this.pos); this.mesh.quaternion.identity();

@@ -141,6 +141,9 @@ export interface CarState {
   aiRoleTotal: number;
   aiChallengeBall: boolean;
   aiInputReady: boolean;
+  aiStallTime?: number;
+  aiRecoveryTime?: number;
+  aiRecoveryThrottle?: number;
   lastInput: CarInput;
   carModel: CarModelId;
   wheelSpin: number;
