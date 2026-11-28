@@ -2,6 +2,8 @@ import { type User } from 'firebase/auth';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArenaMusicPlayer } from './components/ArenaMusicPlayer';
 import { MenuVersion } from './components/MenuVersion';
+import { SportsScoreboard } from './components/SportsScoreboard';
+import { isSportsMode } from './game/sportsWorld';
 import { ArenaEngine } from './game/arenaEngine';
 import { applyCustomFontFiles, resetCustomFonts } from './game/assetLoader';
 import { CAR_CATALOG } from './game/carModels';
@@ -141,6 +143,22 @@ const ARENA_MODES: Array<{
     tagActiveClass: 'bg-cyan-500/30 text-cyan-200',
   },
   {
+    id: 'car_bowling',
+    name: 'CAR BOWLING',
+    sub: 'Solo ten-pin lane · 10 frames · Strikes, spares & fill balls · Drive 3D balls',
+    tag: 'TEN-PIN',
+    activeClass: 'border-amber-300 bg-amber-500/20 text-white',
+    tagActiveClass: 'bg-amber-500/30 text-amber-200',
+  },
+  {
+    id: 'volleycar',
+    name: 'VOLLEYCAR',
+    sub: 'You vs AI · Jump & spike over the net · First to 11, win by 2 · Drive 3D balls',
+    tag: 'AIR RALLY',
+    activeClass: 'border-cyan-300 bg-cyan-500/20 text-white',
+    tagActiveClass: 'bg-cyan-500/30 text-cyan-200',
+  },
+  {
     id: 'gocar',
     name: 'GOCAR (GOLF + CAR)',
     sub: '20 progressive holes · Own course per AI · Unique AI ball models · Full barriers',
@@ -189,6 +207,10 @@ function getArenaButtonLabel(mode: ArenaMode): string {
       return 'Arena: Quad Mutation';
     case 'hyper_pinball':
       return 'Arena: Supernova Pinball';
+    case 'car_bowling':
+      return 'Arena: Car Bowling';
+    case 'volleycar':
+      return 'Arena: Volleycar';
     case 'gocar':
       return 'Arena: GOCAR Golf';
     default:
@@ -467,7 +489,7 @@ export default function App() {
             if (nextBall && engineRef.current) {
               setSelectedDriveBallId(nextBall.id);
               setDriveStatus(
-                `Goal swap (${inventory.length} inventory): ${nextBall.folderName}/${nextBall.name}`,
+                `Ball rotation (${inventory.length} inventory): ${nextBall.folderName}/${nextBall.name}`,
               );
               await engineRef.current.preloadDriveBallForKickoff(nextBall, token);
             }
@@ -538,6 +560,7 @@ export default function App() {
   };
 
   const handleSelectTeamSize = (size: TeamSize) => {
+    if (isSportsMode(arenaMode)) return;
     const isGocarFormat =
       size === '1v1v1v1' ||
       size === '1v1v1v1v1' ||
@@ -557,6 +580,7 @@ export default function App() {
 
   const handleSelectArenaMode = (mode: ArenaMode) => {
     setArenaMode(mode);
+    if (isSportsMode(mode)) setTeamSize('1v1');
     const isGocarFormat =
       teamSize === '1v1v1v1' ||
       teamSize === '1v1v1v1v1' ||
@@ -577,6 +601,7 @@ export default function App() {
     const next = engineRef.current?.cycleArenaMode();
     if (next) {
       setArenaMode(next);
+      if (isSportsMode(next)) setTeamSize('1v1');
       const isGocarFormat =
         teamSize === '1v1v1v1' ||
         teamSize === '1v1v1v1v1' ||
@@ -633,7 +658,7 @@ export default function App() {
         driveInventoryRef.current = inventory;
         setDriveBalls(balls);
         setDriveStatus(
-          `Loaded ${balls.length} public balls · ${inventory.length} in inventory (auto-swaps every goal)`,
+          `Loaded ${balls.length} public balls · ${inventory.length} in inventory (rotates after goals, bowling rolls & volley points)`,
         );
         engineRef.current?.setGocarDrivePool(balls, inventory, null);
         if (balls.length > 0 && engineRef.current) {
@@ -695,7 +720,7 @@ export default function App() {
       driveInventoryRef.current = inventory;
       setDriveBalls(balls);
       setDriveStatus(
-        `Picked ${balls.length} balls · ${inventory.length} in inventory (auto-swaps every goal)`,
+        `Picked ${balls.length} balls · ${inventory.length} in inventory (rotates after goals, bowling rolls & volley points)`,
       );
       engineRef.current?.setGocarDrivePool(balls, inventory, token);
       if (balls.length > 0 && engineRef.current) {
@@ -848,8 +873,11 @@ export default function App() {
       {!menuOpen && (
         <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between px-6 py-4">
           {/* Scoreboard */}
-          <div className="flex items-start justify-center">
-            {hud.gocar ? (
+          <div className={`flex items-start justify-center ${hud.sports ? 'pt-14 md:pt-0' : ''}`}>
+            {hud.sports ? (
+              <SportsScoreboard sports={hud.sports} blue={hud.scoreBlue} orange={hud.scoreOrange}
+                onMenu={() => engineRef.current?.openMenu()} onReset={() => engineRef.current?.resetMatch()} />
+            ) : hud.gocar ? (
               <div className="flex items-center overflow-hidden rounded-xl border border-emerald-400/35 bg-[#0a131c]/92 shadow-2xl">
                 <div className="font-display flex items-center gap-3 border-r-2 border-emerald-400/45 bg-gradient-to-br from-emerald-500/35 to-teal-900/30 px-4 py-2 text-emerald-200">
                   <div>
@@ -1134,8 +1162,8 @@ export default function App() {
             </div>
           )}
 
-          {/* Top-right action toolbar */}
-          {!uiHidden && (
+          {/* Sports modes keep their compact menu/restart buttons in their scoreboard. */}
+          {!uiHidden && !hud.sports && (
             <div className="pointer-events-auto fixed top-4 right-6 flex max-w-[460px] flex-wrap justify-end gap-2">
               <button
                 type="button"
@@ -1508,12 +1536,14 @@ export default function App() {
                 ) : (
                   <>
                     <h2 className="font-display text-lg font-bold tracking-wider text-amber-300 uppercase italic">
-                      {matchResult.title}
+                      {hud.sports?.bowling ? 'BOWLING COMPLETE!' : matchResult.title}
                     </h2>
                     <p className="mt-0.5 text-[13px] text-slate-200">
                       Final Score:{' '}
                       <strong className="font-mono-num">
-                        BLUE {matchResult.scoreBlue} — {matchResult.scoreOrange} ORANGE
+                        {hud.sports?.bowling
+                          ? `${matchResult.scoreBlue} / 300 · TEN FRAMES`
+                          : `BLUE ${matchResult.scoreBlue} — ${matchResult.scoreOrange} ORANGE`}
                       </strong>
                     </p>
                   </>
@@ -1632,7 +1662,7 @@ export default function App() {
             {/* Team Size */}
             <div>
               <div className="mb-1.5 text-[10px] font-bold tracking-[0.18em] text-slate-400 uppercase">
-                Team Size {arenaMode === 'gocar' ? '(Switch to 1v1 or Arena Mode)' : ''}
+                Team Size {isSportsMode(arenaMode) ? (arenaMode === 'car_bowling' ? '(Solo Bowling)' : '(1v1 Volleycar)') : arenaMode === 'gocar' ? '(Switch to 1v1 or Arena Mode)' : ''}
               </div>
               <div className="grid grid-cols-4 gap-1.5">
                 {(
@@ -1667,7 +1697,8 @@ export default function App() {
                       key={item.id}
                       type="button"
                       onClick={() => handleSelectTeamSize(item.id)}
-                      className={`cursor-pointer rounded-md border px-1.5 py-1.5 text-center text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase transition-all ${
+                      disabled={isSportsMode(arenaMode)}
+                      className={`disabled:cursor-not-allowed disabled:opacity-35 cursor-pointer rounded-md border px-1.5 py-1.5 text-center text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase transition-all ${
                         active
                           ? 'border-sky-400 bg-sky-500/25 font-bold text-white shadow-[0_0_16px_rgba(0,175,255,0.22)]'
                           : 'border-white/15 bg-[#0b1226]/85 text-slate-300 hover:border-sky-400/50 hover:bg-[#182850]/90 hover:text-white'
