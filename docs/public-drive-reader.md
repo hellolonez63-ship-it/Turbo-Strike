@@ -6,9 +6,9 @@ https://drive.google.com/drive/folders/1f6b8UQS_PsVeE910exIAwy15oEmFJbP4
 
 Supported layouts include `converted_glb/<ball name>/<model>.glb`, models directly inside a shared folder, a shared parent containing `converted_glb`, and nested model/texture folders. Existing saved folder overrides are preserved.
 
-## Cloudflare Pages backend (default, no new key required)
+## Cloudflare Workers backend (default, no new key required)
 
-The current deployment uses same-origin Cloudflare Pages Functions for public
+The current deployment uses same-origin Cloudflare Worker for public
 folder listing and model downloads. See [Cloudflare setup and verification](cloudflare-deployment.md).
 No Google Cloud setup or new API key is needed for that path.
 

@@ -1,6 +1,16 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "turbo-strike",
-  "pages_build_output_dir": "./dist",
-  "compatibility_date": "2026-11-28"
+  "main": "server/cloudflareWorker.ts",
+  "compatibility_date": "2026-11-28",
+  "workers_dev": true,
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": [
+      "/api",
+      "/api/*"
+    ]
+  }
 }

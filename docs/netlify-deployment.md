@@ -1,6 +1,6 @@
 # Legacy Netlify deployment
 
-**Current hosting is Cloudflare Pages.** See
+**Current hosting is Cloudflare Workers.** See
 [Cloudflare frontend + backend deployment](cloudflare-deployment.md) for the active
 configuration. These Netlify instructions are retained only for compatibility.
 

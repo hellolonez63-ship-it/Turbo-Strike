@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { onRequest as folder } from '../functions/api/public-drive/folder';
-import { onRequest as file } from '../functions/api/public-drive/file';
-import { onRequest as missing } from '../functions/api/[[path]]';
+import worker, { type WorkerEnv } from '../server/cloudflareWorker';
+
+const env: WorkerEnv = { ASSETS: { async fetch() { throw new Error('API must not fall through to static assets'); } } };
+const folder = ({ request }: { request: Request }) => worker.fetch(request, env);
+const file = folder;
+const missing = () => worker.fetch(new Request('https://game.workers.dev/api/unknown'), env);
 import { PublicDriveClient } from '../src/game/publicDriveClient';
 
 const root = 'folder_fixture_12345', model = 'model_fixture_12345';
-const req = (action: string, query = '', method = 'GET') => ({ request: new Request(`https://game.pages.dev/api/public-drive/${action}${query}`, { method }) });
+const req = (action: string, query = '', method = 'GET') => ({ request: new Request(`https://game.workers.dev/api/public-drive/${action}${query}`, { method }) });
 const bytes = new Uint8Array([0x67, 0x6c, 0x54, 0x46, 0, 255, 10]);
 async function mockFetch(run: () => Promise<void>, upstream: typeof fetch) {
   const original = globalThis.fetch;
@@ -15,7 +18,7 @@ async function mockFetch(run: () => Promise<void>, upstream: typeof fetch) {
   try { await run(); } finally { globalThis.fetch = original; }
 }
 
-test('Pages folder/file entrypoints reject invalid requests locally without starting Express', async () => {
+test('Worker folder/file entrypoints reject invalid requests locally without starting Express', async () => {
   await mockFetch(async () => {
     for (const handler of [folder, file]) {
       assert.equal((await handler(req('folder'))).status, 400);
@@ -26,7 +29,7 @@ test('Pages folder/file entrypoints reject invalid requests locally without star
   }, async () => { throw new Error('Invalid requests must not call upstream'); });
 });
 
-test('Pages folder entrypoint lists public models and carries resource keys without API keys', async () => {
+test('Worker folder entrypoint lists public models and carries resource keys without API keys', async () => {
   await mockFetch(async () => {
     const response = await folder(req('folder', `?id=${root}&resourcekey=fixture-key`));
     assert.equal(response.status, 200);
@@ -38,7 +41,7 @@ test('Pages folder entrypoint lists public models and carries resource keys with
   });
 });
 
-test('Pages file entrypoint streams binary with security headers and no Netlify adapter cap', async () => {
+test('Worker file entrypoint streams binary with security headers and no Netlify adapter cap', async () => {
   await mockFetch(async () => {
     const response = await file(req('file', `?id=${model}`));
     assert.equal(response.status, 200);
@@ -51,32 +54,37 @@ test('Pages file entrypoint streams binary with security headers and no Netlify 
   }, async () => new Response(bytes, { headers: { 'Content-Type': 'model/gltf-binary', 'Content-Length': String(21 * 1024 * 1024) } }));
 });
 
-test('Pages catch-all returns JSON 404 rather than a successful HTML game shell', async () => {
-  const response = missing(); assert.equal(response.status, 404);
+test('Worker catch-all returns JSON 404 rather than a successful HTML game shell', async () => {
+  const response = await missing(); assert.equal(response.status, 404);
   assert.equal(response.headers.get('cache-control'), 'no-store');
   assert.match(response.headers.get('content-type')!, /application\/json/);
   assert.equal((await response.json()).code, 'API_NOT_FOUND');
 });
 
-test('Pages errors preserve Google access failures instead of misreporting a missing function', async () => {
+test('Worker errors preserve Google access failures instead of misreporting a missing function', async () => {
   await mockFetch(async () => {
     const response = await file(req('file', `?id=${model}`)); assert.equal(response.status, 403);
     assert.equal((await response.json()).code, 'DRIVE_ACCESS_REQUIRED');
   }, async () => new Response(null, { status: 403 }));
 });
 
-test('Pages routes invoke functions only for APIs, leaving game/assets on static hosting', async () => {
-  const routes = JSON.parse(await readFile(new URL('../public/_routes.json', import.meta.url), 'utf8'));
-  assert.deepEqual(routes, { version: 1, include: ['/api', '/api/*'], exclude: [] });
+test('Worker routes invoke functions only for APIs, leaving game/assets on static hosting', async () => {
   const config = JSON.parse(await readFile(new URL('../wrangler.jsonc', import.meta.url), 'utf8'));
-  assert.equal(config.pages_build_output_dir, './dist'); assert.equal(config.compatibility_date, '2026-11-28');
+  assert.equal(config.pages_build_output_dir, undefined);
+  assert.equal(config.name, 'turbo-strike');
+  assert.equal(config.main, 'server/cloudflareWorker.ts');
+  assert.equal(config.compatibility_date, '2026-11-28');
+  assert.equal(config.assets.directory, './dist');
+  assert.equal(config.assets.binding, 'ASSETS');
+  assert.equal(config.assets.not_found_handling, 'single-page-application');
+  assert.deepEqual(config.assets.run_worker_first, ['/api', '/api/*']);
   for (const path of ['../server/publicDrive.ts', '../server/publicDriveHandlers.ts']) {
     const source = await readFile(new URL(path, import.meta.url), 'utf8');
     assert.doesNotMatch(source, /\bBuffer\b|from ['"]node:/);
   }
 });
 
-test('browser client uses same-origin Pages URLs, and missing-backend guidance names Cloudflare', async () => {
+test('browser client uses same-origin Worker URLs, and missing-backend guidance names Cloudflare', async () => {
   const urls: string[] = [];
   const client = new PublicDriveClient('', async (input) => {
     urls.push(String(input));
@@ -87,7 +95,7 @@ test('browser client uses same-origin Pages URLs, and missing-backend guidance n
   await client.listFolder(root); await client.downloadFile(model);
   assert.ok(urls.every((url) => url.startsWith('/api/public-drive/')));
   const missingClient = new PublicDriveClient('', async () => new Response('<html>SPA</html>', { headers: { 'Content-Type': 'text/html' } }));
-  await assert.rejects(missingClient.listFolder(root), /Cloudflare Pages Functions/);
+  await assert.rejects(missingClient.listFolder(root), /Cloudflare Worker backend/);
 });
 
 test('Cloudflare uses a synchronized npm lockfile, not a stale auto-detected Bun lockfile', async () => {
@@ -121,4 +129,21 @@ test('npm lockfile contains every declared optional dependency across platforms'
     }
   }
   assert.deepEqual(missing, [], 'Platform-specific optional packages must not be pruned from the lockfile');
+});
+
+test('Worker forwards only non-API requests to the ASSETS binding unchanged', async () => {
+  const requests: Request[] = [];
+  const assets: WorkerEnv = { ASSETS: { async fetch(request) {
+    requests.push(request); return new Response('static game', { headers: { 'Content-Type': 'text/html' } });
+  } } };
+  for (const path of ['/', '/game/nested', '/assets/game.js', '/api-not-a-route']) {
+    const request = new Request(`https://game.workers.dev${path}`);
+    assert.equal(await (await worker.fetch(request, assets)).text(), 'static game');
+    assert.equal(requests.at(-1), request);
+  }
+  for (const path of ['/api', '/api/unknown', '/api/public-drive/file/extra']) {
+    const response = await worker.fetch(new Request(`https://game.workers.dev${path}`), assets);
+    assert.equal(response.status, 404); assert.equal((await response.json()).code, 'API_NOT_FOUND');
+  }
+  assert.equal(requests.length, 4);
 });

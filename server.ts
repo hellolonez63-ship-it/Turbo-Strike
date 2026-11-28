@@ -13,7 +13,7 @@ const PORT = Number(process.env.PORT) || 3000;
 async function startServer(): Promise<void> {
   const app = express();
 
-  // Local/AI Studio hosting uses the same handlers as Cloudflare Pages Functions.
+  // Local/AI Studio hosting uses the same handlers as Cloudflare Worker backend.
   const publicDriveRoute = (handler: (request: globalThis.Request) => Promise<globalThis.Response>) =>
     async (req: Request, res: Response) => {
       const controller = new AbortController();
