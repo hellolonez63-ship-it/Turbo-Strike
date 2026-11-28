@@ -33,6 +33,7 @@ function render(page: MenuPage, overrides = {}) {
       error: null,
       result: false,
       onPlay: noop,
+      onPrivateMatch: noop,
       children: createElement("div", null, "EXISTING CONTROLS"),
       ...overrides,
     }),
@@ -71,14 +72,14 @@ test("shop is a dedicated full-screen route separate from garage inventory", () 
   assert.ok(!readFileSync(new URL("../src/index.css", import.meta.url), "utf8").includes(".garage-art-wheel {"));
 });
 
-test("Play has six illustrated tiles, Extra Modes replaces Private Match", () => {
+test("Play has six illustrated tiles including a local Private Match entry", () => {
   const html = render("play");
   assert.equal(
     (html.match(/class="ts-play-tile ts-play-tile--/g) ?? []).length,
     6,
   );
   assert.ok(html.includes("EXTRA MODES"));
-  assert.ok(!html.includes("PRIVATE MATCH"));
+  assert.ok(html.includes("PRIVATE MATCH"));
   assert.ok(html.includes("ALL MATCHES ARE LOCAL AGAINST AI"));
 });
 
@@ -121,6 +122,9 @@ test("configuration slots stay separated and match launch is gated on a ready en
   );
   assert.ok(render("setup", { result: true }).includes("PLAY AGAIN"));
   const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  for (const label of ["PRIVATE MATCH CREATOR", "MAX 100", "Stack mutations", "PRIVATE_MATCH_MAX_BALLS"]) {
+    assert.ok(app.includes(label), `private match setup should expose ${label}`);
+  }
   assert.ok(app.includes("setMenuPage('setup');\n          setMenuOpen(true)"));
 });
 
