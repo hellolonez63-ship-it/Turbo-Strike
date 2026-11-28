@@ -89,3 +89,16 @@ test('browser client uses same-origin Pages URLs, and missing-backend guidance n
   const missingClient = new PublicDriveClient('', async () => new Response('<html>SPA</html>', { headers: { 'Content-Type': 'text/html' } }));
   await assert.rejects(missingClient.listFolder(root), /Cloudflare Pages Functions/);
 });
+
+test('Cloudflare uses a synchronized npm lockfile, not a stale auto-detected Bun lockfile', async () => {
+  const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  const lock = JSON.parse(await readFile(new URL('../package-lock.json', import.meta.url), 'utf8'));
+  assert.match(pkg.packageManager, /^npm@/);
+  assert.equal(pkg.version, lock.version);
+  for (const section of ['dependencies', 'devDependencies']) {
+    assert.deepEqual(lock.packages[''][section], pkg[section]);
+  }
+  for (const name of ['bun.lock', 'bun.lockb', 'yarn.lock', 'pnpm-lock.yaml']) {
+    await assert.rejects(readFile(new URL(`../${name}`, import.meta.url)), { code: 'ENOENT' });
+  }
+});
