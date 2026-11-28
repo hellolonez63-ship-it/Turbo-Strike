@@ -1202,13 +1202,9 @@ export function sampleGocarTerrain(
   return out;
 }
 
-const golfDimpleTextureCache = new Map<string, THREE.CanvasTexture>();
 const luckyBlockTextureCache = new Map<string, THREE.CanvasTexture>();
 
 function createGolfDimpleTexture(maxAniso: number, stripeHex: string): THREE.CanvasTexture {
-  const cached = golfDimpleTextureCache.get(stripeHex);
-  if (cached) return cached;
-
   const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -1248,7 +1244,6 @@ function createGolfDimpleTexture(maxAniso: number, stripeHex: string): THREE.Can
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.anisotropy = maxAniso;
-  golfDimpleTextureCache.set(stripeHex, tex);
   return tex;
 }
 
@@ -1401,32 +1396,85 @@ export function getGocarProceduralBallLabel(variantIdx: number): string {
   return GOCAR_PROCEDURAL_BALL_LABELS[idx];
 }
 
-/**
- * Builds one of 24 distinct multi-part sculpted 3D ball models so the player and every AI
- * get a fresh, unique ball silhouette and material on every hole.
- */
-const ballTemplateCache = new Map<number, THREE.Group>();
+/** Engine-owned templates and a bounded free list; live balls never own GPU resources. */
+export class GocarBallModelPool {
+  private templates = new Map<string, THREE.Group>();
+  private idle = new Map<string, THREE.Group[]>();
+  private owned = new WeakMap<THREE.Object3D, string>();
+  private released = new WeakSet<THREE.Object3D>();
+  private idleCount = 0;
 
-export function createGocarBallModel(
-  variantIdx: number,
-  radius: number,
-  castShadow: boolean,
-  maxAniso: number,
-): THREE.Group {
-  const idx = ((variantIdx % GOCAR_PROCEDURAL_BALL_COUNT) + GOCAR_PROCEDURAL_BALL_COUNT) % GOCAR_PROCEDURAL_BALL_COUNT;
-  let template = ballTemplateCache.get(idx);
-  if (!template) {
-    template = buildMasterBallModel(idx, radius, maxAniso);
-    ballTemplateCache.set(idx, template);
-  }
-  const cloned = template.clone(true);
-  cloned.traverse((o) => {
-    const mesh = o as THREE.Mesh;
-    if (mesh.isMesh) {
-      mesh.castShadow = castShadow;
+  constructor(private readonly maxIdle = 96) {}
+
+  acquire(variantIdx: number, radius: number, castShadow: boolean, maxAniso: number): THREE.Group {
+    const idx = ((variantIdx % GOCAR_PROCEDURAL_BALL_COUNT) + GOCAR_PROCEDURAL_BALL_COUNT) % GOCAR_PROCEDURAL_BALL_COUNT;
+    const key = `${idx}:${radius}:${maxAniso}`;
+    let template = this.templates.get(key);
+    if (!template) {
+      template = buildMasterBallModel(idx, radius, maxAniso);
+      // Three clones share geometry/materials. Only the pool may dispose them.
+      template.traverse((o) => { o.userData.sharedTemplate = true; });
+      this.templates.set(key, template);
     }
-  });
-  return cloned;
+    const recycled = this.idle.get(key)?.pop();
+    const visual = recycled ?? template.clone(true);
+    if (recycled) this.idleCount--;
+    this.owned.set(visual, key);
+    this.released.delete(visual);
+    visual.position.set(0, 0, 0);
+    visual.quaternion.identity();
+    visual.scale.setScalar(1);
+    visual.visible = true;
+    visual.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh) mesh.castShadow = castShadow;
+    });
+    return visual;
+  }
+
+  /** Returns false for imported visuals, which have a different owner. */
+  release(visual: THREE.Object3D): boolean {
+    const key = this.owned.get(visual);
+    if (!key) return false;
+    if (this.released.has(visual)) return true;
+    visual.removeFromParent();
+    this.released.add(visual);
+    if (this.idleCount < this.maxIdle) {
+      let list = this.idle.get(key);
+      if (!list) this.idle.set(key, list = []);
+      list.push(visual as THREE.Group);
+      this.idleCount++;
+    }
+    return true;
+  }
+
+  /** Call only after all live ball states have been removed. */
+  dispose(): void {
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
+    const textures = new Set<THREE.Texture>();
+    for (const template of this.templates.values()) {
+      template.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        geometries.add(mesh.geometry);
+        for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+          materials.add(material);
+          for (const value of Object.values(material)) {
+            if (value instanceof THREE.Texture) textures.add(value);
+          }
+        }
+      });
+    }
+    geometries.forEach((g) => g.dispose());
+    materials.forEach((m) => m.dispose());
+    textures.forEach((t) => t.dispose());
+    this.templates.clear();
+    this.idle.clear();
+    this.idleCount = 0;
+    this.owned = new WeakMap();
+    this.released = new WeakSet();
+  }
 }
 
 function buildMasterBallModel(
