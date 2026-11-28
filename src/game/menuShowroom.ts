@@ -8,9 +8,11 @@ export class MenuShowroom {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(42, 16 / 9, 0.1, 240);
   private car: HeroCarVisual;
+  private wheelStyleId: string;
   private readonly textures: THREE.Texture[] = [];
   private disposed = false;
-  constructor(model: CarModelId, environment: THREE.Texture | null = null) {
+  constructor(model: CarModelId, environment: THREE.Texture | null = null, wheelStyleId = 'wheel-01') {
+    this.wheelStyleId = wheelStyleId;
     this.scene.background = new THREE.Color(0x142637);
     this.scene.fog = new THREE.Fog(0x142637, 40, 135);
     this.scene.environment = environment;
@@ -232,7 +234,7 @@ export class MenuShowroom {
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.06;
     this.scene.add(shadow);
-    this.car = this.makeCar(model);
+    this.car = this.makeCar(model, this.wheelStyleId);
     this.scene.add(this.car.group);
   }
   update(
@@ -240,12 +242,14 @@ export class MenuShowroom {
     aspect: number,
     time: number,
     reducedMotion = false,
+    wheelStyleId = this.wheelStyleId,
   ): void {
     if (this.disposed) return;
-    if (this.car.modelId !== model) {
+    if (this.car.modelId !== model || this.wheelStyleId !== wheelStyleId) {
       this.scene.remove(this.car.group);
       this.releaseCar();
-      this.car = this.makeCar(model);
+      this.wheelStyleId = wheelStyleId;
+      this.car = this.makeCar(model, wheelStyleId);
       this.scene.add(this.car.group);
     }
     this.car.group.rotation.y =
@@ -260,8 +264,8 @@ export class MenuShowroom {
       this.camera.lookAt(2.25, 1.0, 0);
     }
   }
-  private makeCar(model: CarModelId): HeroCarVisual {
-    const car = createHeroCarVisual(model, "blue", false);
+  private makeCar(model: CarModelId, wheelStyleId = this.wheelStyleId): HeroCarVisual {
+    const car = createHeroCarVisual(model, "blue", false, wheelStyleId);
     car.group.position.y = 1.05;
     car.group.traverse((object) => {
       if (!(object instanceof THREE.Mesh) || object.material !== car.bodyMat)

@@ -1,5 +1,6 @@
 import { ARENA_MODES } from './game/menuModes';
 import { MainMenu, type MenuPage, type ModeCategory } from './components/MainMenu';
+import { GarageWorkshop } from './components/GarageWorkshop';
 import { DifficultySelector } from './components/DifficultySelector';
 import { DIFFICULTIES, DIFFICULTY_STORAGE_KEY, parseDifficulty, type AiDifficulty } from './game/difficulty';
 import { type User } from 'firebase/auth';
@@ -16,6 +17,8 @@ import { isSportsMode } from './game/sportsWorld';
 import { ArenaEngine } from './game/arenaEngine';
 import { applyCustomFontFiles, resetCustomFonts } from './game/assetLoader';
 import { CAR_CATALOG } from './game/carModels';
+import { GOAL_EXPLOSIONS, WHEEL_STYLES, loadGarageSave, type GarageSave } from './game/garageCatalog';
+import { purchaseGarageItem } from './game/garageStore';
 import { getAccessToken, googleAuthErrorMessage, googleSignIn, googleSignOut, initGoogleAuth } from './game/googleAuth';
 import {
   extractDriveFolderId,
@@ -131,6 +134,13 @@ export default function App() {
     key: 0,
   });
   const [menuOpen, setMenuOpen] = useState(true);
+  const [garageSave, setGarageSave] = useState<GarageSave>(() => loadGarageSave());
+  const garageSaveRef = useRef(garageSave);
+  const saveGarage = useCallback((next: GarageSave) => {
+    garageSaveRef.current = next;
+    setGarageSave(next);
+    try { localStorage.setItem('turbo-strike-garage-v2', JSON.stringify(next)); } catch { /* Inventory works for this session if storage is blocked. */ }
+  }, []);
   const [matchResult, setMatchResult] = useState<{
     title: string;
     scoreBlue: number;
@@ -152,7 +162,12 @@ export default function App() {
   const [arenaMode, setArenaMode] = useState<ArenaMode>('normal');
   const [menuPage, setMenuPage] = useState<MenuPage>('home');
   const [modeCategory, setModeCategory] = useState<ModeCategory>('all');
-  const [carModel, setCarModel] = useState<CarModelId>('apex_gt');
+  const [carModel, setCarModel] = useState<CarModelId>(() => {
+    const saved = CAR_CATALOG.find((body) => body.id === garageSave.equippedBody);
+    return saved && (!(saved.shopPrice ?? 0) || garageSave.ownedBodies.includes(saved.id)) ? saved.id : 'apex_gt';
+  });
+  const [wheelStyle, setWheelStyle] = useState(() => WHEEL_STYLES.some((wheel) => wheel.id === garageSave.equippedWheel && (wheel.price === 0 || garageSave.ownedWheels.includes(wheel.id))) ? garageSave.equippedWheel : 'wheel-01');
+  const [explosionStyle, setExplosionStyle] = useState(() => GOAL_EXPLOSIONS.some((effect) => effect.id === garageSave.equippedExplosion && (effect.price === 0 || garageSave.ownedExplosions.includes(effect.id))) ? garageSave.equippedExplosion : 'goal-01');
   const [uiHidden, setUiHidden] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [fsNotice, setFsNotice] = useState<string | null>(null);
@@ -389,6 +404,9 @@ export default function App() {
         onLuckyToast: (t) => setLuckyToast(t),
         onBallStatus: (text, color) => setBallStatus({ text, color }),
         onMatchEnd: (scoreBlue, scoreOrange) => {
+          const reward = 250 + (scoreBlue > scoreOrange ? 250 : 0);
+          const currentGarage = garageSaveRef.current;
+          saveGarage({ ...currentGarage, credits: currentGarage.credits + reward });
           setMatchResult({
             title: scoreBlue > scoreOrange ? 'BLUE VICTORY!' : 'ORANGE VICTORY!',
             scoreBlue,
@@ -412,6 +430,10 @@ export default function App() {
     );
     engineRef.current = engine;
     engine.setDifficulty(difficultyRef.current);
+    const garage = garageSaveRef.current;
+    const savedBody = CAR_CATALOG.find((body) => body.id === garage.equippedBody && (!(body.shopPrice ?? 0) || garage.ownedBodies.includes(body.id)))?.id ?? 'apex_gt';
+    engine.setCarModel(savedBody);
+    engine.setGarageCosmetics(garage.equippedWheel, garage.equippedExplosion);
 
     const onDragOver = (e: DragEvent) => e.preventDefault();
     const onDrop = (e: DragEvent) => {
@@ -540,13 +562,40 @@ export default function App() {
   };
 
   const handleSelectCarModel = (id: CarModelId) => {
+    const body = CAR_CATALOG.find((item) => item.id === id);
+    if (!body || (body.shopPrice && !garageSaveRef.current.ownedBodies.includes(id))) return;
     setCarModel(id);
     engineRef.current?.setCarModel(id);
+    saveGarage({ ...garageSaveRef.current, equippedBody: id });
+  };
+
+  const handleEquipWheel = (id: string) => {
+    if (!WHEEL_STYLES.some((wheel) => wheel.id === id && (wheel.price === 0 || garageSaveRef.current.ownedWheels.includes(id)))) return;
+    setWheelStyle(id);
+    const next = { ...garageSaveRef.current, equippedWheel: id };
+    saveGarage(next);
+    engineRef.current?.setGarageCosmetics(id, next.equippedExplosion);
+  };
+
+  const handleEquipExplosion = (id: string) => {
+    if (!GOAL_EXPLOSIONS.some((effect) => effect.id === id && (effect.price === 0 || garageSaveRef.current.ownedExplosions.includes(id)))) return;
+    setExplosionStyle(id);
+    const next = { ...garageSaveRef.current, equippedExplosion: id };
+    saveGarage(next);
+    engineRef.current?.setGarageCosmetics(next.equippedWheel, id);
+  };
+
+  const handleBuyGarageItem = (category: 'body' | 'wheel' | 'explosion', id: string, price: number): boolean => {
+    const next = purchaseGarageItem(garageSaveRef.current, category, id, price);
+    if (!next) return false;
+    saveGarage(next);
+    return true;
   };
 
   const handleCycleCarModel = () => {
-    const idx = CAR_CATALOG.findIndex((c) => c.id === carModel);
-    const next = CAR_CATALOG[(idx + 1) % CAR_CATALOG.length].id;
+    const availableBodies = CAR_CATALOG.filter((body) => !body.shopPrice || garageSaveRef.current.ownedBodies.includes(body.id));
+    const idx = availableBodies.findIndex((body) => body.id === carModel);
+    const next = availableBodies[(idx + 1) % availableBodies.length].id;
     handleSelectCarModel(next);
   };
 
@@ -1585,55 +1634,13 @@ export default function App() {
             <DifficultySelector value={difficulty} onChange={handleDifficultyChange} />
 
           </>}
-          {menuPage === 'garage' && <>
-            {/* Garage · 7 Super High-Quality Cars */}
-            <div>
-              <div className="mb-1.5 flex items-center justify-between text-[10px] font-bold tracking-[0.18em] text-slate-400 uppercase">
-                <span>Garage · 7 Super Cars</span>
-                <span className="text-sky-300">
-                  {CAR_CATALOG.find((c) => c.id === carModel)?.name}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                {CAR_CATALOG.map((car, idx) => {
-                  const active = carModel === car.id;
-                  const isFullSpan = idx === CAR_CATALOG.length - 1 && CAR_CATALOG.length % 2 === 1;
-                  return (
-                    <button
-                      key={car.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => handleSelectCarModel(car.id)}
-                      className={`flex cursor-pointer flex-col justify-between rounded-md border px-2.5 py-2 text-left transition-all ${
-                        isFullSpan ? 'col-span-2' : ''
-                      } ${
-                        active
-                          ? 'border-cyan-400 bg-cyan-500/20 text-white shadow-[0_0_16px_rgba(34,211,238,0.22)]'
-                          : 'border-white/15 bg-[#0b1226]/85 text-slate-300 hover:border-cyan-400/50 hover:bg-[#182850]/90 hover:text-white'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="text-[12px] font-bold tracking-wider uppercase">
-                          {car.name}
-                        </span>
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[9px] font-bold tracking-wider uppercase ${
-                            active ? 'bg-cyan-400/25 text-cyan-200' : 'bg-white/8 text-slate-400'
-                          }`}
-                        >
-                          {car.tag}
-                        </span>
-                      </div>
-                      <div className="mt-0.5 truncate text-[10px] text-slate-400">
-                        {car.subtitle}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-          </>}
+          {menuPage === 'garage' && <GarageWorkshop
+            save={garageSave}
+            onBuy={handleBuyGarageItem}
+            onEquipBody={handleSelectCarModel}
+            onEquipWheel={handleEquipWheel}
+            onEquipExplosion={handleEquipExplosion}
+          />}
           {menuPage === 'balls' && <>
             {/* Google Drive Public Folder / 30-Ball Picker */}
             <div className="rounded-lg border border-sky-400/25 bg-[#081024]/85 p-2.5">

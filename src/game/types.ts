@@ -61,7 +61,22 @@ export type CarModelId =
   | 'f1_nitro'
   | 'cyber_wedge'
   | 'drift_coupe'
-  | 'titan_6x6';
+  | 'titan_6x6'
+  | 'stinger_x'
+  | 'aurora_gt'
+  | 'volt_coupe'
+  | 'phantom_r'
+  | 'dune_howler'
+  | 'ion_sprinter'
+  | 'vortex_rs'
+  | 'thunderclap'
+  | 'wraith_neo'
+  | 'comet_rally'
+  | 'titan_scout'
+  | 'solaris_lm'
+  | 'nightfall'
+  | 'atlas_xr'
+  | 'pulse_interceptor';
 
 export const BASE_BALL_R = 3.1;
 export const GOCAR_HOLES = 20;

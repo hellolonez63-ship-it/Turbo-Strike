@@ -1,4 +1,5 @@
 import { MenuShowroom } from './menuShowroom';
+import { GOAL_EXPLOSIONS, WHEEL_STYLES } from './garageCatalog';
 import { avoidTennisServeLane, recoverAiMotion, tennisChaser, tennisCoverTarget } from './aiMovement';
 import { difficultyProfile, difficultyAimError, parseDifficulty, tuneAiControls, type AiDifficulty } from './difficulty';
 import * as THREE from 'three';
@@ -309,6 +310,8 @@ export class ArenaEngine {
   private sportsFfaHits = 0;
   private sportsRivalGeneration = 0;
   private selectedCarModel: CarModelId = 'apex_gt';
+  private selectedWheelStyle = 'wheel-01';
+  private selectedExplosionStyle = 'goal-01';
   private ballMaxSpeed = BASE_BALL_MAX_SPEED;
 
   private cars: CarState[] = [];
@@ -770,9 +773,13 @@ export class ArenaEngine {
     if (this.playerCar) {
       this.playerCar.carModel = modelId;
     }
-    if (this.engineReady) {
-      this.rebuildHeroCarVisual();
-    }
+    if (this.engineReady) this.rebuildHeroCarVisual();
+  }
+
+  setGarageCosmetics(wheelStyleId: string, explosionStyleId: string): void {
+    if (WHEEL_STYLES.some((style) => style.id === wheelStyleId)) this.selectedWheelStyle = wheelStyleId;
+    if (GOAL_EXPLOSIONS.some((style) => style.id === explosionStyleId)) this.selectedExplosionStyle = explosionStyleId;
+    if (this.engineReady) this.rebuildHeroCarVisual();
   }
 
   private rotateGocarCourse(): void {
@@ -2958,8 +2965,12 @@ export class ArenaEngine {
     scoringTeam: TeamId,
     affectCars = true,
   ): void {
-    const primary = scoringTeam === 'blue' ? 0x00d4ff : 0xff7b00;
-    const secondary = scoringTeam === 'blue' ? 0x5544ff : 0xffdd22;
+    const explosion = GOAL_EXPLOSIONS.find((style) => style.id === this.selectedExplosionStyle) ?? GOAL_EXPLOSIONS[0];
+    const primary = explosion.primary;
+    const secondary = explosion.secondary;
+    const pattern = explosion.pattern;
+    const motif = pattern % 5;
+    const intensity = Math.floor(pattern / 5);
     this.explosionLight.color.setHex(primary);
     this.explosionLight.position.copy(origin);
     this.explosionLight.intensity = 18;
@@ -3009,9 +3020,10 @@ export class ArenaEngine {
       52,
       'sphere',
     );
-    for (let r = 0; r < 4; r++) {
+    const ringCount = 3 + motif * 2 + intensity;
+    for (let r = 0; r < ringCount; r++) {
       addWave(
-        new THREE.TorusGeometry(1, 0.11, 10, 48),
+        new THREE.TorusGeometry(1, 0.09 + (motif % 2) * 0.035, 10, 48),
         new THREE.MeshBasicMaterial({
           color: r % 2 === 0 ? primary : secondary,
           transparent: true,
@@ -3025,9 +3037,12 @@ export class ArenaEngine {
       );
     }
 
-    for (let i = 0; i < 175; i++) {
-      const isShard = i % 2 === 0;
-      const colorPick = i % 5 === 0 ? 0xffffff : isShard ? primary : secondary;
+    const particleCap = this.cars.length > 15000 ? 85 : this.cars.length > 4000 ? 125 : 240;
+    const particleCount = Math.min(125 + motif * 22 + intensity * 12, Math.max(0, particleCap - this.particles.length));
+    for (let i = 0; i < particleCount; i++) {
+      const shardRatio = motif === 3 ? 0.82 : motif === 4 ? 0.28 : 0.56;
+      const isShard = i % 100 < shardRatio * 100;
+      const colorPick = i % 7 === 0 ? 0xffffff : isShard ? primary : secondary;
       const mesh = new THREE.Mesh(
         isShard ? this.shardGeo : this.sparkGeo,
         new THREE.MeshBasicMaterial({
@@ -3042,21 +3057,25 @@ export class ArenaEngine {
       mesh.renderOrder = 6;
       mesh.scale.setScalar(isShard ? 0.8 + Math.random() * 1.6 : 0.9 + Math.random() * 1.9);
       this.scene.add(mesh);
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(2 * Math.random() - 1);
-      const spd = 28 + Math.random() * 78;
+      const phase = (i / Math.max(1, particleCount)) * Math.PI * 2;
+      const theta = motif === 2 ? phase * 3 + Math.random() * 0.3 : Math.random() * Math.PI * 2;
+      const phi = motif === 4
+        ? Math.PI * (0.2 + (i % 7) / 8) + (Math.random() - 0.5) * 0.12
+        : Math.acos(2 * Math.random() - 1);
+      const spd = (motif === 1 ? 42 : 28) + Math.random() * (motif === 2 ? 100 : 78);
+      const swirl = motif === 2 ? (i % 2 ? 1 : -1) * 20 : 0;
       this.particles.push({
         mesh,
         vel: new THREE.Vector3(
-          Math.sin(phi) * Math.cos(theta) * spd,
-          Math.abs(Math.cos(phi)) * spd * 0.85 + 10,
-          Math.sin(phi) * Math.sin(theta) * spd,
+          Math.sin(phi) * Math.cos(theta) * spd - Math.sin(theta) * swirl,
+          Math.abs(Math.cos(phi)) * spd * (motif === 1 ? 1.12 : 0.85) + (motif === 4 ? 22 : 10),
+          Math.sin(phi) * Math.sin(theta) * spd + Math.cos(theta) * swirl,
         ),
-        life: 1.3 + Math.random() * 1.1,
-        maxLife: 2.4,
-        gravity: isShard ? 28 : 12,
+        life: 1.3 + Math.random() * (motif === 3 ? 1.4 : 1.1),
+        maxLife: 2.7,
+        gravity: motif === 1 ? 6 : isShard ? 28 : 12,
         shrink: true,
-        spin: (Math.random() - 0.5) * 14,
+        spin: (Math.random() - 0.5) * (motif === 2 ? 24 : 14),
       });
     }
 
@@ -3324,6 +3343,7 @@ export class ArenaEngine {
       this.playerCar.carModel,
       this.playerCar.team,
       castShadow,
+      this.selectedWheelStyle,
     );
     this.scene.add(this.heroCarVisual.group);
     this.syncHeroCarVisual();
@@ -9368,8 +9388,8 @@ export class ArenaEngine {
       this.syncCarInstances();
     }
     if (this.phase === 'menu' || this.phase === 'over') {
-      this.menuShowroom ??= new MenuShowroom(this.selectedCarModel, this.scene.environment);
-      this.menuShowroom.update(this.selectedCarModel, this.camera.aspect, performance.now() / 1000, this.menuReducedMotion);
+      this.menuShowroom ??= new MenuShowroom(this.selectedCarModel, this.scene.environment, this.selectedWheelStyle);
+      this.menuShowroom.update(this.selectedCarModel, this.camera.aspect, performance.now() / 1000, this.menuReducedMotion, this.selectedWheelStyle);
       this.renderer.render(this.menuShowroom.scene, this.menuShowroom.camera);
     } else {
       this.renderer.render(this.scene, this.camera);
