@@ -363,7 +363,7 @@ export function ArenaMusicPlayer({
   return (
     <div
       className={`fixed transition-opacity duration-200 ${
-        menuOpen ? 'top-4 right-6 z-110 w-[264px]' : 'top-4 left-6 z-20 w-[248px]'
+        menuOpen ? 'ts-menu-music right-6 bottom-[76px] z-110 w-[264px]' : 'top-4 left-6 z-20 w-[248px]'
       } ${hiddenInMatch ? 'pointer-events-none opacity-0' : 'pointer-events-auto opacity-100'}`}
     >
       <audio

@@ -1,3 +1,5 @@
+import { ARENA_MODES } from './game/menuModes';
+import { MainMenu, type MenuPage, type ModeCategory } from './components/MainMenu';
 import { DifficultySelector } from './components/DifficultySelector';
 import { DIFFICULTIES, DIFFICULTY_STORAGE_KEY, parseDifficulty, type AiDifficulty } from './game/difficulty';
 import { type User } from 'firebase/auth';
@@ -53,134 +55,6 @@ const INITIAL_HUD: HudSnapshot = {
   gocar: null,
 };
 
-const ARENA_MODES: Array<{
-  id: ArenaMode;
-  name: string;
-  sub: string;
-  tag: string;
-  activeClass: string;
-  tagActiveClass: string;
-}> = [
-  {
-    id: 'normal',
-    name: 'STANDARD',
-    sub: 'Classic 3D Arena with spring-mass net physics',
-    tag: 'CLASSIC',
-    activeClass: 'border-sky-400 bg-sky-500/20 text-white',
-    tagActiveClass: 'bg-sky-500/25 text-sky-200',
-  },
-  {
-    id: 'superfast',
-    name: 'SUPERFAST BALL',
-    sub: 'Unlimited +1000 KPH/hit + Lucky x2 to x20',
-    tag: 'NO LIMIT',
-    activeClass: 'border-amber-400 bg-amber-500/20 text-white',
-    tagActiveClass: 'bg-amber-500/30 text-amber-200',
-  },
-  {
-    id: 'closing',
-    name: 'CLOSING GOAL',
-    sub: 'Huge goals get more covered after every goal',
-    tag: 'MEGA GOAL',
-    activeClass: 'border-purple-400 bg-purple-500/20 text-white',
-    tagActiveClass: 'bg-purple-500/30 text-purple-200',
-  },
-  {
-    id: 'giant',
-    name: 'GIANT BALL',
-    sub: 'Huge goals + ball grows bigger after every goal',
-    tag: 'MEGA GOAL',
-    activeClass: 'border-emerald-400 bg-emerald-500/20 text-white',
-    tagActiveClass: 'bg-emerald-500/30 text-emerald-200',
-  },
-  {
-    id: 'supergiant',
-    name: 'SUPER GIANT BALL',
-    sub: 'Superfast +1000 KPH/hit & Lucky x2–x20 + ball grows every goal (no limit)',
-    tag: 'NO LIMIT',
-    activeClass: 'border-rose-400 bg-rose-500/20 text-white',
-    tagActiveClass: 'bg-rose-500/30 text-rose-200',
-  },
-  {
-    id: 'tower',
-    name: 'GOAL TOWER',
-    sub: '50 giant goals · 6-unit barriers · 1,494 roof · ∞ boost & super flight',
-    tag: '50 STACK',
-    activeClass: 'border-fuchsia-400 bg-fuchsia-500/20 text-white',
-    tagActiveClass: 'bg-fuchsia-500/30 text-fuchsia-200',
-  },
-  {
-    id: 'hoops',
-    name: 'HOOPS',
-    sub: 'Elevated basketball hoops, steel rims & glass backboards',
-    tag: 'BASKETBALL',
-    activeClass: 'border-orange-400 bg-orange-500/20 text-white',
-    tagActiveClass: 'bg-orange-500/30 text-orange-200',
-  },
-  {
-    id: 'hoops_tower',
-    name: 'HOOPS TOWER',
-    sub: '50 stacked basketball hoops · 1,494 roof · ∞ boost & super flight',
-    tag: '50 HOOPS',
-    activeClass: 'border-amber-300 bg-amber-500/20 text-white',
-    tagActiveClass: 'bg-amber-500/30 text-amber-200',
-  },
-  {
-    id: 'superfast_hoops',
-    name: 'SUPERFAST HOOPS',
-    sub: 'Basketball hoops + +1000 KPH/hit & Lucky x2–x20 (no limit)',
-    tag: 'HOOPS X',
-    activeClass: 'border-orange-300 bg-orange-500/25 text-white',
-    tagActiveClass: 'bg-orange-500/35 text-orange-200',
-  },
-  {
-    id: 'quad_chaos',
-    name: 'QUAD MUTATION',
-    sub: 'Superfast + Giant Ball + ∞ Boost/Flight + Goal & Arena grow every goal',
-    tag: '4 MUTATIONS',
-    activeClass: 'border-lime-400 bg-lime-500/20 text-white',
-    tagActiveClass: 'bg-lime-500/30 text-lime-200',
-  },
-  {
-    id: 'hyper_pinball',
-    name: 'SUPERNOVA PINBALL',
-    sub: 'Low-gravity + 6 neon pinball bumpers + hyper-bouncy walls + auto overdrive',
-    tag: 'COSMIC',
-    activeClass: 'border-cyan-300 bg-cyan-500/20 text-white',
-    tagActiveClass: 'bg-cyan-500/30 text-cyan-200',
-  },
-  ...MYSTERY_MODES.map((id, i) => ({
-    id, name: `MYSTERY ${i + 1}`,
-    sub: 'Secret rules revealed when you play · 1v1, 2v2 & all team sizes · Event-driven Drive balls',
-    tag: 'SURPRISE', activeClass: 'border-violet-300 bg-violet-500/25 text-white', tagActiveClass: 'bg-violet-500/35 text-violet-200',
-  })),
-  {
-    id: 'car_bowling',
-    name: 'CAR BOWLING',
-    sub: 'Solo or 11-player FFA · Separate lanes · 10 frames · Drive 3D balls',
-    tag: 'TEN-PIN',
-    activeClass: 'border-amber-300 bg-amber-500/20 text-white',
-    tagActiveClass: 'bg-amber-500/30 text-amber-200',
-  },
-  {
-    id: 'volleycar',
-    name: 'VOLLEYCAR',
-    sub: '1v1 or 11-player FFA · Defend your sector · First to 11, win by 2 · Drive 3D balls',
-    tag: 'AIR RALLY',
-    activeClass: 'border-cyan-300 bg-cyan-500/20 text-white',
-    tagActiveClass: 'bg-cyan-500/30 text-cyan-200',
-  },
-  { id: 'car_tennis', name: 'CAR TENNIS', sub: 'ONE shared court · 1v1 to 11v11 · One bounce · Drive balls after points', tag: 'TEAM TENNIS', activeClass: 'border-lime-300 bg-lime-500/20 text-white', tagActiveClass: 'bg-lime-500/30 text-lime-200' },
-  { id: 'car_baseball', name: 'CAR BASEBALL', sub: 'You + 10 AIs · 11 PRIVATE fields · Time your swing · 12 pitches · Drive balls after plays', tag: 'BATTING', activeClass: 'border-red-300 bg-red-500/20 text-white', tagActiveClass: 'bg-red-500/30 text-red-200' },
-  {
-    id: 'gocar',
-    name: 'GOCAR (GOLF + CAR)',
-    sub: '20 progressive holes · Own course per AI · Unique AI ball models · Full barriers',
-    tag: '20 HOLES',
-    activeClass: 'border-emerald-400 bg-emerald-500/25 text-white',
-    tagActiveClass: 'bg-emerald-500/35 text-emerald-200',
-  },
-];
 
 function formatParDiff(diff: number): string {
   if (diff === 0) return 'E';
@@ -276,6 +150,8 @@ export default function App() {
   };
   const [teamSize, setTeamSize] = useState<TeamSize>('1v1');
   const [arenaMode, setArenaMode] = useState<ArenaMode>('normal');
+  const [menuPage, setMenuPage] = useState<MenuPage>('home');
+  const [modeCategory, setModeCategory] = useState<ModeCategory>('all');
   const [carModel, setCarModel] = useState<CarModelId>('apex_gt');
   const [uiHidden, setUiHidden] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
@@ -518,9 +394,11 @@ export default function App() {
             scoreBlue,
             scoreOrange,
           });
+          setMenuPage('setup');
           setMenuOpen(true);
         },
         onMenuOpened: () => {
+          setMenuPage('home');
           setMatchResult(null);
           setMenuOpen(true);
         },
@@ -1529,24 +1407,13 @@ export default function App() {
 
       {/* Main Menu / Match Over Overlay */}
       {menuOpen && (
-        <div
-          className="fixed inset-0 z-100 flex items-center justify-start p-4 md:px-11"
-          style={{
-            background:
-              'linear-gradient(95deg, rgba(4,9,22,0.94) 0%, rgba(6,13,32,0.78) 38%, rgba(5,10,24,0.22) 70%, rgba(0,0,0,0) 100%)',
-          }}
-        >
-          <div className="ts-panel-scroll relative z-101 flex max-h-[95vh] w-full max-w-[408px] flex-col gap-3 overflow-y-auto pr-1">
-            {/* Brand Header */}
-            <div className="border-b border-white/12 pb-2.5">
-              <div className="text-[11px] font-bold tracking-[0.22em] text-sky-300 uppercase">
-                Soccar Arena · Season Live
-              </div>
-              <h1 className="font-display mt-0.5 bg-gradient-to-r from-white via-sky-300 to-orange-400 bg-clip-text text-[38px] leading-[1.04] font-bold tracking-wide text-transparent uppercase italic">
-                TURBO STRIKE 3D
-              </h1>
-            </div>
-
+        <MainMenu page={menuPage} onNavigate={setMenuPage} category={modeCategory} onCategory={setModeCategory}
+          onChoose={(mode) => { handleSelectArenaMode(mode); setMenuPage('setup'); }}
+          arenas={ARENA_MODES} carName={CAR_CATALOG.find((c) => c.id === carModel)?.name ?? 'APEX GT'}
+          playerName={driveUser?.displayName ?? 'ROOKIE DRIVER'} modeName={ARENA_MODES.find((m) => m.id === arenaMode)?.name ?? 'SOCCAR'}
+          teamSize={teamSize} difficulty={difficulty} ready={hud.engineReady} error={hud.webglError}
+          result={!!matchResult} onPlay={handlePlay}>
+          {menuPage === 'setup' && <>
             {/* Post-Match Result Card */}
             {matchResult && (
               <div className="rounded-lg border border-amber-400/45 bg-[#101c3e]/95 px-3.5 py-2.5">
@@ -1598,72 +1465,8 @@ export default function App() {
               </div>
             )}
 
-            {/* Primary Play CTA */}
-            <button
-              type="button"
-              disabled={!hud.engineReady && !hud.webglError}
-              onClick={handlePlay}
-              className="font-display w-full -skew-x-6 cursor-pointer rounded-md bg-gradient-to-r from-sky-400 via-blue-600 to-blue-800 px-5 py-3 text-[22px] font-bold tracking-[0.16em] text-white uppercase italic shadow-[0_8px_26px_rgba(0,145,255,0.45)] transition-all hover:translate-x-1.5 hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <span className="inline-block skew-x-6">
-                {hud.webglError
-                  ? '3D UNAVAILABLE'
-                  : !hud.engineReady
-                    ? 'LOADING 3D...'
-                    : matchResult
-                      ? 'PLAY AGAIN'
-                      : 'PLAY'}
-              </span>
-            </button>
-
-            {/* Garage · 7 Super High-Quality Cars */}
-            <div>
-              <div className="mb-1.5 flex items-center justify-between text-[10px] font-bold tracking-[0.18em] text-slate-400 uppercase">
-                <span>Garage · 7 Super Cars</span>
-                <span className="text-sky-300">
-                  {CAR_CATALOG.find((c) => c.id === carModel)?.name}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                {CAR_CATALOG.map((car, idx) => {
-                  const active = carModel === car.id;
-                  const isFullSpan = idx === CAR_CATALOG.length - 1 && CAR_CATALOG.length % 2 === 1;
-                  return (
-                    <button
-                      key={car.id}
-                      type="button"
-                      onClick={() => handleSelectCarModel(car.id)}
-                      className={`flex cursor-pointer flex-col justify-between rounded-md border px-2.5 py-2 text-left transition-all ${
-                        isFullSpan ? 'col-span-2' : ''
-                      } ${
-                        active
-                          ? 'border-cyan-400 bg-cyan-500/20 text-white shadow-[0_0_16px_rgba(34,211,238,0.22)]'
-                          : 'border-white/15 bg-[#0b1226]/85 text-slate-300 hover:border-cyan-400/50 hover:bg-[#182850]/90 hover:text-white'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="text-[12px] font-bold tracking-wider uppercase">
-                          {car.name}
-                        </span>
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[9px] font-bold tracking-wider uppercase ${
-                            active ? 'bg-cyan-400/25 text-cyan-200' : 'bg-white/8 text-slate-400'
-                          }`}
-                        >
-                          {car.tag}
-                        </span>
-                      </div>
-                      <div className="mt-0.5 truncate text-[10px] text-slate-400">
-                        {car.subtitle}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
             {/* GOCAR Golf Match Formats */}
-            <div>
+            {arenaMode === 'gocar' && <div>
               <div className="mb-1.5 flex items-center justify-between text-[10px] font-bold tracking-[0.18em] text-emerald-300 uppercase">
                 <span>GOCAR Golf Formats (20 Holes)</span>
                 <span className="text-slate-400">10 Powers · 1–3 Balls</span>
@@ -1704,7 +1507,7 @@ export default function App() {
                   );
                 })}
               </div>
-            </div>
+            </div>}
 
             {isSportsMode(arenaMode) && (
               <div role="group" aria-label="Sports format">
@@ -1726,9 +1529,9 @@ export default function App() {
             {arenaMode === 'car_baseball' && <div className="rounded border border-red-300/30 bg-red-500/10 p-2 text-xs text-red-100">11 contestants · 11 separate baseball fields · You + 10 AIs · One runs leaderboard. Your personal pause never stops rivals.</div>}
             {arenaMode === 'car_tennis' && <div className="rounded border border-lime-300/30 bg-lime-500/10 p-2 text-xs text-lime-100">ONE shared tennis court. Choose 1v1, 2v2, 3v3, 4v4, 5v5, 10v10, or 11v11 below. Teams share their half; no private courts.</div>}
             {/* Team Size */}
-            <div>
+            {!isSportsMode(arenaMode) && arenaMode !== 'car_baseball' && arenaMode !== 'gocar' && <div>
               <div className="mb-1.5 text-[10px] font-bold tracking-[0.18em] text-slate-400 uppercase">
-                Team Size {arenaMode === 'car_baseball' ? '(Fixed 11-player championship)' : isSportsMode(arenaMode) ? '(Use Sports Format above)' : arenaMode === 'gocar' ? '(Switch to 1v1 or Arena Mode)' : ''}
+                Team Size
               </div>
               <div className="grid grid-cols-4 gap-1.5">
                 {(
@@ -1757,14 +1560,14 @@ export default function App() {
                     { id: '20000v20000', label: '20000v20000' },
                     { id: '35000v35000', label: '35000v35000' },
                   ] as const
-                ).map((item) => {
+                ).filter((item) => arenaMode !== 'car_tennis' || TENNIS_FORMATS.includes(item.id)).map((item) => {
                   const active = teamSize === item.id;
                   return (
                     <button
                       key={item.id}
                       type="button"
                       onClick={() => handleSelectTeamSize(item.id)}
-                      disabled={isSportsMode(arenaMode) || arenaMode === 'car_baseball' || arenaMode === 'car_tennis' && !TENNIS_FORMATS.includes(item.id)}
+                      aria-pressed={active}
                       className={`disabled:cursor-not-allowed disabled:opacity-35 cursor-pointer rounded-md border px-1.5 py-1.5 text-center text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase transition-all ${
                         active
                           ? 'border-sky-400 bg-sky-500/25 font-bold text-white shadow-[0_0_16px_rgba(0,175,255,0.22)]'
@@ -1776,50 +1579,61 @@ export default function App() {
                   );
                 })}
               </div>
-            </div>
+            </div>}
 
             <DifficultySelector value={difficulty} onChange={handleDifficultyChange} />
 
-            {/* Arena Mode */}
+          </>}
+          {menuPage === 'garage' && <>
+            {/* Garage · 7 Super High-Quality Cars */}
             <div>
-              <div className="mb-1.5 text-[10px] font-bold tracking-[0.18em] text-slate-400 uppercase">
-                Arena Mode
+              <div className="mb-1.5 flex items-center justify-between text-[10px] font-bold tracking-[0.18em] text-slate-400 uppercase">
+                <span>Garage · 7 Super Cars</span>
+                <span className="text-sky-300">
+                  {CAR_CATALOG.find((c) => c.id === carModel)?.name}
+                </span>
               </div>
-              <div className="flex flex-col gap-1.5">
-                {ARENA_MODES.map((m) => {
-                  const active = arenaMode === m.id;
+              <div className="grid grid-cols-2 gap-1.5">
+                {CAR_CATALOG.map((car, idx) => {
+                  const active = carModel === car.id;
+                  const isFullSpan = idx === CAR_CATALOG.length - 1 && CAR_CATALOG.length % 2 === 1;
                   return (
                     <button
-                      key={m.id}
+                      key={car.id}
                       type="button"
-                      onClick={() => handleSelectArenaMode(m.id)}
-                      className={`flex cursor-pointer items-center justify-between gap-2 rounded-md border px-3 py-2 text-left transition-all hover:translate-x-1 ${
+                      aria-pressed={active}
+                      onClick={() => handleSelectCarModel(car.id)}
+                      className={`flex cursor-pointer flex-col justify-between rounded-md border px-2.5 py-2 text-left transition-all ${
+                        isFullSpan ? 'col-span-2' : ''
+                      } ${
                         active
-                          ? m.activeClass
-                          : 'border-white/12 bg-[#0a1022]/85 text-slate-200 hover:border-sky-400/40 hover:bg-[#142246]/90 hover:text-white'
+                          ? 'border-cyan-400 bg-cyan-500/20 text-white shadow-[0_0_16px_rgba(34,211,238,0.22)]'
+                          : 'border-white/15 bg-[#0b1226]/85 text-slate-300 hover:border-cyan-400/50 hover:bg-[#182850]/90 hover:text-white'
                       }`}
                     >
-                      <div>
-                        <div className="text-[13px] font-bold tracking-wider uppercase">
-                          {m.name}
-                        </div>
-                        <div className="mt-0.5 text-[11px] font-normal text-slate-400">
-                          {m.sub}
-                        </div>
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="text-[12px] font-bold tracking-wider uppercase">
+                          {car.name}
+                        </span>
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[9px] font-bold tracking-wider uppercase ${
+                            active ? 'bg-cyan-400/25 text-cyan-200' : 'bg-white/8 text-slate-400'
+                          }`}
+                        >
+                          {car.tag}
+                        </span>
                       </div>
-                      <span
-                        className={`rounded px-2 py-0.5 text-[10px] font-bold tracking-wider whitespace-nowrap uppercase ${
-                          active ? m.tagActiveClass : 'bg-white/8 text-slate-300'
-                        }`}
-                      >
-                        {m.tag}
-                      </span>
+                      <div className="mt-0.5 truncate text-[10px] text-slate-400">
+                        {car.subtitle}
+                      </div>
                     </button>
                   );
                 })}
               </div>
             </div>
 
+          </>}
+          {menuPage === 'balls' && <>
             {/* Google Drive Public Folder / 30-Ball Picker */}
             <div className="rounded-lg border border-sky-400/25 bg-[#081024]/85 p-2.5">
               <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -2013,6 +1827,10 @@ export default function App() {
               />
             </div>
 
+          </>}
+          {menuPage === 'options' && <>
+            <DifficultySelector value={difficulty} onChange={handleDifficultyChange} />
+            <button type="button" className="ts-option-button" onClick={toggleFullscreen}>{fullscreen ? 'EXIT FULLSCREEN' : 'ENTER FULLSCREEN'}</button>
             {/* Custom Font Loader */}
             <div>
               <div className="mb-1.5 text-[10px] font-bold tracking-[0.18em] text-slate-400 uppercase">
@@ -2064,8 +1882,8 @@ export default function App() {
                 </>
               )}
             </div>
-          </div>
-        </div>
+          </>}
+        </MainMenu>
       )}
 
       <MenuVersion visible={menuOpen && !matchResult} />

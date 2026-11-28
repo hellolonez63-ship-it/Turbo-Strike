@@ -1,3 +1,4 @@
+import { MenuShowroom } from './menuShowroom';
 import { avoidTennisServeLane, recoverAiMotion, tennisChaser, tennisCoverTarget } from './aiMovement';
 import { difficultyProfile, difficultyAimError, parseDifficulty, tuneAiControls, type AiDifficulty } from './difficulty';
 import * as THREE from 'three';
@@ -313,6 +314,8 @@ export class ArenaEngine {
   private cars: CarState[] = [];
   private playerCar: CarState | null = null;
   private heroCarVisual: HeroCarVisual | null = null;
+  private menuShowroom: MenuShowroom | null = null;
+  private readonly menuReducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   private sharedCarAssets: SharedCarAssets | null = null;
   private carInstanced: CarInstancedMeshes | null = null;
   private aiPredBall = new THREE.Vector3();
@@ -9364,7 +9367,13 @@ export class ArenaEngine {
     if (this.phase === 'play' || this.phase === 'goal' || this.phase === 'countdown' && (this.arenaMode === 'car_bowling' && this.isSportsFfa() || this.arenaMode === 'car_baseball')) {
       this.syncCarInstances();
     }
-    this.renderer.render(this.scene, this.camera);
+    if (this.phase === 'menu' || this.phase === 'over') {
+      this.menuShowroom ??= new MenuShowroom(this.selectedCarModel, this.scene.environment);
+      this.menuShowroom.update(this.selectedCarModel, this.camera.aspect, performance.now() / 1000, this.menuReducedMotion);
+      this.renderer.render(this.menuShowroom.scene, this.menuShowroom.camera);
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
     this.emitHudSnapshot(false);
     this.scheduleNextFrame();
   }
@@ -10840,6 +10849,8 @@ export class ArenaEngine {
   }
 
   dispose(): void {
+    this.menuShowroom?.dispose();
+    this.menuShowroom = null;
     this.disposed = true;
     if (this.isTimeoutFrame) {
       window.clearTimeout(this.frameId);
