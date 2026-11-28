@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { MinPriorityQueue } from './minPriorityQueue';
-import { GOCAR_BALL_R, GOCAR_HOLES, type GocarPowerId, type GocarPowerInfo } from './types';
+import { GOCAR_BALL_R, GOCAR_HOLES, type GocarChaosFamily, type GocarPowerId, type GocarPowerInfo } from './types';
 
 export const GOCAR_LANE_HALF_W = 24;
+export const GOCAR_LUCKY_BLOCKS_PER_HOLE = 18;
 export const GOCAR_LANE_SPACING = 56;
 export const GOCAR_TEE_CAR_V = 20;
 export const GOCAR_TEE_BALL_V = 32;
@@ -352,7 +353,7 @@ export const GOCAR_PROFILES: GocarContestantProfile[] = [
   { name: 'OMEGA VIPER', colorHex: 0xf472b6, colorCss: '#f472b6', ballModelLabel: 'CRIMSON VIPER', skill: 0.96 },
 ];
 
-export const GOCAR_POWERS: GocarPowerInfo[] = [
+const BASE_GOCAR_POWERS: GocarPowerInfo[] = [
   { id: 'crosswind', name: 'CROSSWIND GALE', desc: 'Gusts push balls sideways', color: '#38bdf8' },
   { id: 'tiny_cup', name: 'MICRO CUP', desc: 'Cup shrinks 35% + strict lip-outs', color: '#f59e0b' },
   { id: 'cup_repulsor', name: 'CUP REPULSOR', desc: 'Pulsing barrier repels fast shots', color: '#e879f9' },
@@ -442,6 +443,72 @@ export const GOCAR_POWERS: GocarPowerInfo[] = [
   { id: 'quantum_anchor', name: 'QUANTUM ANCHOR', desc: 'Balls brake instantly after entering the green', color: '#6366f1' },
   { id: 'hyperdrive_pulse', name: 'HYPERDRIVE CORE', desc: 'Neon speed trails grant +25% top velocity', color: '#06b6d4' },
 ];
+
+const GOCAR_CHAOS_FAMILIES: Array<{ id: GocarChaosFamily; name: string; desc: string; color: string }> = [
+  { id: 'reverse_steering', name: 'MIRROR-MATCH CONTROLS', desc: 'Steering and throttle reverse under pressure', color: '#ff4d6d' },
+  { id: 'steering_jam', name: 'STEERING JAM', desc: 'Oscillating steering yanks every car off line', color: '#ff7a45' },
+  { id: 'throttle_surge', name: 'THROTTLE SURGE', desc: 'Throttle pulses between stall and full send', color: '#fbbf24' },
+  { id: 'boost_drain', name: 'BOOST SIPHON', desc: 'Rocket boost drains while controls are scrambled', color: '#a855f7' },
+  { id: 'car_gravity', name: 'GRAVITY CRUSH', desc: 'Cars are dragged hard into the course', color: '#6366f1' },
+  { id: 'car_sidewind', name: 'CROSS-COURSE BLAST', desc: 'A violent side gust shoves cars across lanes', color: '#38bdf8' },
+  { id: 'car_spin', name: 'GYRO FAILURE', desc: 'A constant yaw spin wrecks driving lines', color: '#ec4899' },
+  { id: 'car_bounce', name: 'SPRING-LOADED CHASSIS', desc: 'Cars pogo into the air at unpredictable moments', color: '#34d399' },
+  { id: 'car_scale', name: 'SIZE-SHIFT GARAGE', desc: 'Cars pulse between tiny and oversized', color: '#e879f9' },
+  { id: 'car_slip', name: 'TOTAL TRACTION LOSS', desc: 'Cars skate and lose ground speed on every turn', color: '#94a3b8' },
+  { id: 'ball_gravity', name: 'ORBITAL GRAVITY FLIP', desc: 'Golf balls gain crushing or moon-like gravity', color: '#8b5cf6' },
+  { id: 'ball_turbo', name: 'BALLISTIC OVERDRIVE', desc: 'Every rolling ball accelerates toward absurd speed', color: '#f97316' },
+  { id: 'ball_drag', name: 'MOLASSES FIELD', desc: 'Air and turf drag can kill a shot instantly', color: '#78350f' },
+  { id: 'ball_sidewind', name: 'BALL-SNATCHING TORNADO', desc: 'A crosswind tears balls sideways off their line', color: '#06b6d4' },
+  { id: 'ball_curve', name: 'CURVEBALL APOCALYPSE', desc: 'Shots bend violently in mid-flight', color: '#facc15' },
+  { id: 'ball_bounce', name: 'SUPERBALL DETONATION', desc: 'Ground contact launches balls skyward', color: '#fb7185' },
+  { id: 'ball_shuffle', name: 'SCRAMBLE SHOT', desc: 'Random bursts scatter active balls in all directions', color: '#d946ef' },
+  { id: 'ball_magnet', name: 'RIVAL MAGNET', desc: 'Balls are yanked toward the nearest car', color: '#ef4444' },
+  { id: 'ball_repulse', name: 'REPULSOR FIELD', desc: 'Balls are blasted away from every nearby car', color: '#22d3ee' },
+  { id: 'cup_pull', name: 'SINGULARITY CUP', desc: 'An extreme vortex drags balls toward the cup', color: '#c084fc' },
+  { id: 'cup_push', name: 'CUP REJECTION', desc: 'The cup violently ejects incoming balls', color: '#f43f5e' },
+  { id: 'cup_speed', name: 'IMPOSSIBLE LIP SPEED', desc: 'Cup entry speed swings from crawl to rocket-fast', color: '#f59e0b' },
+  { id: 'obstacle_rush', name: 'OBSTACLE OVERCLOCK', desc: 'Gates and bumpers accelerate and hit harder', color: '#dc2626' },
+  { id: 'windmill_chaos', name: 'WINDMILL WHIRLWIND', desc: 'Windmills spin up and throw extra gusts', color: '#14b8a6' },
+  { id: 'terrain_tilt', name: 'FAIRWAY TILT', desc: 'A hard sideways slope pulls shots away from aim', color: '#84cc16' },
+  { id: 'random_chaos', name: 'TOTAL CHAOS PULSE', desc: 'Random shocks hit cars and balls without warning', color: '#ffffff' },
+];
+
+const CHAOS_TIER_NAMES = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+export const GOCAR_CHAOS_POWER_COUNT = GOCAR_CHAOS_FAMILIES.length * CHAOS_TIER_NAMES.length;
+export const GOCAR_CHAOS_POWERS: GocarPowerInfo[] = GOCAR_CHAOS_FAMILIES.flatMap((family, familyIndex) =>
+  CHAOS_TIER_NAMES.map((tierName, tierIndex) => {
+    const chaosTier = tierIndex + 1;
+    const serial = familyIndex * CHAOS_TIER_NAMES.length + chaosTier;
+    return {
+      id: `chaos_${String(serial).padStart(3, '0')}` as GocarPowerId,
+      name: `${family.name} ${tierName}`,
+      desc: `${family.desc} · CHAOS TIER ${chaosTier}/10 · affects every racer`,
+      color: family.color,
+      chaosFamily: family.id,
+      chaosTier,
+    };
+  }),
+);
+export const GOCAR_CHAOS_POWER_BY_ID = new Map(
+  GOCAR_CHAOS_POWERS.map((power) => [power.id, power] as const),
+);
+export const GOCAR_POWERS: GocarPowerInfo[] = [...BASE_GOCAR_POWERS, ...GOCAR_CHAOS_POWERS];
+
+export type GocarChaosModifiers = Record<GocarChaosFamily, number>;
+export function createGocarChaosModifiers(): GocarChaosModifiers {
+  return Object.fromEntries(GOCAR_CHAOS_FAMILIES.map(({ id }) => [id, 0])) as GocarChaosModifiers;
+}
+export function updateGocarChaosModifiers(
+  activePowerIds: readonly GocarPowerId[],
+  out: GocarChaosModifiers,
+): void {
+  for (const { id } of GOCAR_CHAOS_FAMILIES) out[id] = 0;
+  for (const id of activePowerIds) {
+    const power = GOCAR_CHAOS_POWER_BY_ID.get(id);
+    if (!power?.chaosFamily || !power.chaosTier) continue;
+    out[power.chaosFamily] = Math.max(out[power.chaosFamily], power.chaosTier / 10);
+  }
+}
 
 export function rollGocarHolePowers(holeIdx: number): GocarPowerId[] {
   const count = holeIdx >= 12 ? 3 : holeIdx >= 5 && Math.random() < 0.65 ? 2 : 1;
@@ -1037,13 +1104,27 @@ export function buildGocarCourseSpecs(seed = 1): GocarHoleSpec[] {
         for (let oi = 0; oi < uOffsets.length; oi++) {
           const cu = uOffsets[(startOff + oi) % uOffsets.length];
           const cv = baseV + dv;
-          if (isLuckySpotClear(h, cu, cv)) {
+          if (isLuckySpotClear(h, cu, cv) && !h.luckyBlocks.some((block) => Math.hypot(block.u - cu, block.v - cv) < 3.2)) {
             h.luckyBlocks.push({ u: cu, v: cv });
             placed = true;
             break;
           }
         }
         if (placed) break;
+      }
+    }
+
+    // Add 15 more pickups per hole, spaced across the playable fairway and filtered away from hazards.
+    const vMax = Math.max(50, Math.min(h.length - 14, h.cupV - 13));
+    for (const minSpacing of [7.2, 5.1, 3.2]) {
+      for (let attempt = 0; attempt < 1800 && h.luckyBlocks.length < GOCAR_LUCKY_BLOCKS_PER_HOLE; attempt++) {
+        const band = attempt % 15;
+        const baseV = 42 + ((band + 0.12 + rng() * 0.76) / 15) * Math.max(1, vMax - 42);
+        const u = (rng() * 2 - 1) * (GOCAR_LANE_HALF_W - 4.8);
+        const v = baseV + (rng() - 0.5) * 4.2;
+        if (!isLuckySpotClear(h, u, v)) continue;
+        if (h.luckyBlocks.some((block) => Math.hypot(block.u - u, block.v - v) < minSpacing)) continue;
+        h.luckyBlocks.push({ u, v });
       }
     }
   }
@@ -2276,6 +2357,7 @@ export class GocarWorld {
   private disposableTextures: THREE.Texture[] = [];
   private simTime = 0;
   private activePowersSet = new Set<GocarPowerId>();
+  private readonly chaosModifiers = createGocarChaosModifiers();
   private readonly animDummy = new THREE.Object3D();
   private readonly ballNavCache: Array<HoleBallNavField | null> = [];
   // Course specs are fixed for this world. Share obstacle grids across all racers.
@@ -3201,8 +3283,10 @@ export class GocarWorld {
     for (let i = 0; i < activePowers.length; i++) {
       this.activePowersSet.add(activePowers[i]);
     }
+    updateGocarChaosModifiers(activePowers, this.chaosModifiers);
     const hasGuardian = this.activePowersSet.has('green_guardian');
-    const speedScale = hasGuardian ? 1.55 : 1.0;
+    const chaosSpeedScale = 1 + this.chaosModifiers.obstacle_rush * 3 + this.chaosModifiers.windmill_chaos * 2;
+    const speedScale = (hasGuardian ? 1.55 : 1.0) * chaosSpeedScale;
     this.simTime += dt * speedScale;
     const dummy = this.animDummy;
     const clampedHoleIdx = Math.min(this.holes.length - 1, Math.max(0, activeHoleIdx));
@@ -3219,7 +3303,7 @@ export class GocarWorld {
     const maxVis = Math.min(this.holes.length - 1, clampedHoleIdx + 1);
     const hasGateFreeze = this.activePowersSet.has('gate_freeze');
     const hasWindmillStall = this.activePowersSet.has('windmill_stall');
-    const wmSpeedMult = hasWindmillStall ? 0.15 : 1.0;
+    const wmSpeedMult = hasWindmillStall ? 0.15 : 1.0 + this.chaosModifiers.windmill_chaos * 5;
 
     for (let hi = minVis; hi <= maxVis; hi++) {
       const gates = this.movingGatesByHole[hi];
