@@ -44,11 +44,22 @@ test('610 tiered chaos powers include 350 new powers, are unique and mapped to l
 
   const modifiers = createGocarChaosModifiers();
   updateGocarChaosModifiers(['chaos_003', 'chaos_009', 'chaos_011', 'chaos_260', 'chaos_261', 'chaos_610'], modifiers);
-  assert.equal(modifiers.reverse_steering, 0.9);
-  assert.equal(modifiers.steering_jam, 0.1);
-  assert.equal(modifiers.random_chaos, 1);
-  assert.equal(modifiers.car_brake_lock, 0.1);
+  assert.equal(modifiers.ball_reverse_roll, 0.9);
+  assert.equal(modifiers.ball_steering_wobble, 0.1);
+  assert.equal(modifiers.ball_random_chaos, 1);
+  assert.equal(modifiers.ball_brake_lock, 0.1);
   assert.equal(modifiers.cup_surge, 1);
+  const carSpeedFamilies = new Set(['boost_drain', 'car_boost_surge', 'car_rubberband', 'car_speed_cap', 'car_speed_burst']);
+  const chaosFamilies = new Set(GOCAR_CHAOS_POWERS.map((power) => power.chaosFamily));
+  assert.deepEqual(
+    [...chaosFamilies].filter((family) => family?.startsWith('car_') || family === 'boost_drain').sort(),
+    [...carSpeedFamilies].sort(),
+  );
+  assert.equal(GOCAR_POWERS.some((power) => [
+    'super_jump', 'hyper_jump', 'oil_slick', 'turbo_glide', 'ice_traction', 'sticky_tires', 'monster_truck', 'featherweight_car',
+  ].includes(power.id)), false);
+  assert.ok(GOCAR_POWERS.find((power) => power.id === 'ball_super_jump')?.desc.includes('Ball'));
+  assert.ok(GOCAR_POWERS.find((power) => power.id === 'ball_hyper_jump')?.desc.includes('balls'));
   updateGocarChaosModifiers([], modifiers);
   assert.equal(Object.values(modifiers).every((value) => value === 0), true);
 });
