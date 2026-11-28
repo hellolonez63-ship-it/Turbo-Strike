@@ -1,4 +1,7 @@
 import { publicDriveClient } from './publicDriveClient';
+import { DownloadCache } from './downloadCache';
+
+const driveDownloads = new DownloadCache();
 
 export interface DriveFileItem {
   id: string;
@@ -125,7 +128,16 @@ async function listFolderChildren(
   return { files };
 }
 
-export async function downloadDriveFileBuffer(
+export function downloadDriveFileBuffer(
+  accessToken: string | null | undefined,
+  fileId: string,
+): Promise<ArrayBuffer> {
+  // Scope to the access context so public and private sessions never share cached bytes.
+  return driveDownloads.get(`${accessToken ?? 'public'}:${fileId}`, () =>
+    fetchDriveFileBuffer(accessToken, fileId));
+}
+
+async function fetchDriveFileBuffer(
   accessToken: string | null | undefined,
   fileId: string,
 ): Promise<ArrayBuffer> {

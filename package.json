@@ -1,7 +1,7 @@
 {
   "name": "react-example",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
@@ -11,7 +11,9 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test": "node --import tsx --test tests/*.test.ts",
-    "bench:gocar-spawner": "tsx tests/benchmarkGocarSpawner.ts"
+    "bench:gocar-spawner": "tsx tests/benchmarkGocarSpawner.ts",
+    "bench:gocar-routes": "tsx tests/benchmarkGocarRoutes.ts",
+    "bench:gocar-transforms": "tsx tests/benchmarkGocarTransforms.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
