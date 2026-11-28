@@ -97,7 +97,7 @@ selection, folder parsing, binary streaming and JSON 404s without Node
 compatibility flags. `cf:dev` serves the production frontend plus Functions on
 port 8788. Plain `npm run dev` remains the Express/Vite development alternative.
 
-Validation for this change: **139 unit tests passed**, TypeScript and Vite build
+Validation for this change: **140 unit tests passed**, TypeScript and Vite build
 passed, Pages Functions compiled, and the compiled workerd smoke passed. Local
 Pages HTTP checks also confirmed both invalid-ID routes, method validation,
 unknown `/api` JSON 404s and SPA fallback. Google responses in automated tests
@@ -113,3 +113,22 @@ logic changes are needed. Deploy the commit containing the fix, not just a retry
 of the old failed commit. If cached build settings still invoke Bun, clear the
 Cloudflare build/dependency cache and retry the new commit; remove any explicit
 Bun install override. The normal install log should now show npm, not Bun.
+
+### If npm reports missing platform packages in the lockfile
+
+A second installation failure listed missing optional binaries for Tailwind Oxide,
+Lightning CSS, Rolldown and TypeScript, plus Vite's optional Windows process helper.
+The old lockfile contained declarations for these dependencies without all of their
+package records. Comparing only the root dependency lists does not detect this.
+
+The lockfile was regenerated using **Node 24.12.0 / npm 10.9.2** in a fresh directory
+with neither `node_modules` nor an old lockfile. A clean `npm clean-install` with
+those same tool versions passed in another fresh directory. The full tests,
+TypeScript check, production build and compiled Cloudflare Worker smoke also passed
+under that toolchain. A regression now checks that every declared optional dependency
+resolves to a lockfile record, including non-Linux platforms.
+
+Keep all platform records in `package-lock.json`; do not hand-prune optional
+packages or regenerate the lock from a partially installed tree. Deploy the new
+fix commit. This verifies installation/builds locally, not live Google connectivity
+or the final production deployment.

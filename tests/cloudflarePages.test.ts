@@ -102,3 +102,23 @@ test('Cloudflare uses a synchronized npm lockfile, not a stale auto-detected Bun
     await assert.rejects(readFile(new URL(`../${name}`, import.meta.url)), { code: 'ENOENT' });
   }
 });
+
+test('npm lockfile contains every declared optional dependency across platforms', async () => {
+  const lock = JSON.parse(await readFile(new URL('../package-lock.json', import.meta.url), 'utf8'));
+  const missing: string[] = [];
+  for (const [parentPath, parent] of Object.entries(lock.packages) as Array<[string, any]>) {
+    for (const [name, version] of Object.entries(parent.optionalDependencies ?? {}) as Array<[string, string]>) {
+      let directory = parentPath;
+      let found: any;
+      while (true) {
+        found = lock.packages[`${directory ? `${directory}/` : ''}node_modules/${name}`];
+        if (found || !directory) break;
+        const index = directory.lastIndexOf('/node_modules/');
+        directory = index >= 0 ? directory.slice(0, index) : '';
+      }
+      if (!found) missing.push(`${parentPath}: ${name}@${version}`);
+      else if (/^\d+\.\d+\.\d+(?:-.*)?$/.test(version)) assert.equal(found.version, version, `${parentPath}: ${name}`);
+    }
+  }
+  assert.deepEqual(missing, [], 'Platform-specific optional packages must not be pruned from the lockfile');
+});
