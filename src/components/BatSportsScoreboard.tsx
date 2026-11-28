@@ -4,7 +4,7 @@ export function BatSportsScoreboard({ state, blue, orange, onMenu, onReset, onEx
   state: BatSportsHud; blue: number; orange: number; onMenu?: () => void; onReset?: () => void; onExit?: () => void;
 }) {
   const baseball = state.baseball;
-  return <section aria-label={baseball ? 'Car Baseball scoreboard' : 'Car Tennis scoreboard'} className="relative max-w-[92vw] rounded-xl border border-emerald-200/30 bg-slate-950/95 p-3 text-center shadow-2xl">
+  return <section aria-label={baseball ? 'Car Baseball scoreboard' : 'Car Tennis scoreboard'} className="ts-match-scorecard ts-match-sport-score relative max-w-[92vw] rounded-xl border border-emerald-200/30 bg-slate-950/95 p-3 text-center shadow-2xl">
     <h2 className="text-[11px] font-black tracking-[0.18em] text-emerald-200">{baseball ? 'CAR BASEBALL · 11 PRIVATE FIELDS · RUNS CHAMPIONSHIP' : `CAR TENNIS · ${state.perTeam}v${state.perTeam} · ONE SHARED COURT`}</h2>
     {baseball ? <>
       <div className="my-2 flex justify-center gap-4 font-mono text-sm font-bold text-white"><span>PITCH {baseball.pitches}/{baseball.totalPitches}</span><span className="text-amber-200">{baseball.runs} RUNS</span><span>{baseball.hits} HITS</span></div>
