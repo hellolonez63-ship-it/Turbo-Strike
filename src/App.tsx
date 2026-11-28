@@ -17,7 +17,7 @@ import { isSportsMode } from './game/sportsWorld';
 import { ArenaEngine } from './game/arenaEngine';
 import { applyCustomFontFiles, resetCustomFonts } from './game/assetLoader';
 import { CAR_CATALOG } from './game/carModels';
-import { GOAL_EXPLOSIONS, WHEEL_STYLES, loadGarageSave, type GarageSave } from './game/garageCatalog';
+import { GARAGE_SAVE_KEY, GOAL_EXPLOSIONS, WHEEL_STYLES, loadGarageSave, type GarageSave } from './game/garageCatalog';
 import { purchaseGarageItem } from './game/garageStore';
 import { getAccessToken, googleAuthErrorMessage, googleSignIn, googleSignOut, initGoogleAuth } from './game/googleAuth';
 import {
@@ -139,7 +139,7 @@ export default function App() {
   const saveGarage = useCallback((next: GarageSave) => {
     garageSaveRef.current = next;
     setGarageSave(next);
-    try { localStorage.setItem('turbo-strike-garage-v2', JSON.stringify(next)); } catch { /* Inventory works for this session if storage is blocked. */ }
+    try { localStorage.setItem(GARAGE_SAVE_KEY, JSON.stringify(next)); } catch { /* Inventory works for this session if storage is blocked. */ }
   }, []);
   const [matchResult, setMatchResult] = useState<{
     title: string;

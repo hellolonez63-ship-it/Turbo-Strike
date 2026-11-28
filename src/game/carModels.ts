@@ -70,6 +70,26 @@ export const CAR_CATALOG: ReadonlyArray<CarModelInfo> = [
   { id: 'atlas_xr', name: 'ATLAS XR', subtitle: 'Six-wheel expedition rig · modular cargo deck', tag: 'EXPEDITION', shopPrice: 3600 },
   { id: 'pulse_interceptor', name: 'PULSE INTERCEPTOR', subtitle: 'Formula-derived pursuit car · active fin kit', tag: 'ELITE', shopPrice: 5200 },
   { id: 'octane', name: 'OCTANE', subtitle: 'Classic rally coupe · sculpted canopy, flared fenders & rear wing', tag: 'CLASSIC', shopPrice: 3600 },
+  { id: 'fennec', name: 'FENNEC', subtitle: 'Boxy rally hatch · broad grille, squared glass & flared arches', tag: 'STRIKER', shopPrice: 6200 },
+  { id: 'breakout', name: 'BREAKOUT', subtitle: 'Long-nose muscle racer · low roof and wide stance', tag: 'STRIKER', shopPrice: 4800 },
+  { id: 'merc', name: 'MERC', subtitle: 'Tall armored van · upright cab and heavy bumpers', tag: 'BATTLE-CAR', shopPrice: 5200 },
+  { id: 'scarab', name: 'SCARAB', subtitle: 'Rounded retro pod · bubble canopy and compact frame', tag: 'BATTLE-CAR', shopPrice: 4400 },
+  { id: 'takumi', name: 'TAKUMI', subtitle: 'Tuner coupe · low roof, sloped glass and street aero', tag: 'STRIKER', shopPrice: 4900 },
+  { id: 'aftershock', name: 'AFTERSHOCK', subtitle: 'Angular concept racer · faceted nose and raised rear deck', tag: 'BATTLE-CAR', shopPrice: 5400 },
+  { id: 'gizmo', name: 'GIZMO', subtitle: 'Compact stunt car · short wheelbase and rally wing', tag: 'BATTLE-CAR', shopPrice: 4200 },
+  { id: 'xdevil', name: 'X-DEVIL', subtitle: 'Aggressive street coupe · sharp wedge and dark aero', tag: 'BATTLE-CAR', shopPrice: 5100 },
+  { id: 'paladin', name: 'PALADIN', subtitle: 'Classic grand tourer · broad shoulders and clean fastback', tag: 'BATTLE-CAR', shopPrice: 4700 },
+  { id: 'venom', name: 'VENOM', subtitle: 'Compact tuner · rounded fastback with side skirts', tag: 'BATTLE-CAR', shopPrice: 4600 },
+  { id: 'masamune', name: 'MASAMUNE', subtitle: 'Japanese drift coupe · long hood and sculpted tail', tag: 'BATTLE-CAR', shopPrice: 5300 },
+  { id: 'backfire', name: 'BACKFIRE', subtitle: 'Retro rally buggy · compact cabin and exposed stance', tag: 'BATTLE-CAR', shopPrice: 4300 },
+  { id: 'hotshot', name: 'HOTSHOT', subtitle: 'Vintage muscle car · wide nose and fastback roof', tag: 'BATTLE-CAR', shopPrice: 5000 },
+  { id: 'road_hog', name: 'ROAD HOG', subtitle: 'Heavy utility truck · squared cabin and reinforced chassis', tag: 'BATTLE-CAR', shopPrice: 5800 },
+  { id: 'endo', name: 'ENDO', subtitle: 'Exotic supercar · sculpted mid-engine body and low canopy', tag: 'BATTLE-CAR', shopPrice: 6100 },
+  { id: 'jager_619', name: 'JÄGER 619', subtitle: 'European track coupe · precision aero and long wheelbase', tag: 'BATTLE-CAR', shopPrice: 5900 },
+  { id: 'mantis', name: 'MANTIS', subtitle: 'Low-profile interceptor · narrow cockpit and blade nose', tag: 'BATTLE-CAR', shopPrice: 5600 },
+  { id: 'twinzer', name: 'TWINZER', subtitle: 'Twin-turbo hatch · wide bodywork and touring wing', tag: 'BATTLE-CAR', shopPrice: 5700 },
+  { id: 'cyclone', name: 'CYCLONE', subtitle: 'Modern super coupe · sweeping roof and powered aero', tag: 'BATTLE-CAR', shopPrice: 6000 },
+  { id: 'dingo', name: 'DINGO', subtitle: 'Rally hatchback · squared shoulders and compact profile', tag: 'BATTLE-CAR', shopPrice: 5500 },
 ];
 
 export interface WheelPlacement {
@@ -330,6 +350,23 @@ const BODY_VARIANTS: Partial<Record<CarModelId, BodyVariant>> = {
   nightfall: { template: 'drift_coupe', width: 1.04, height: 0.92, length: 1.1, kit: 3 },
   atlas_xr: { template: 'titan_6x6', width: 1.1, height: 1.04, length: 1.12, kit: 4 },
   pulse_interceptor: { template: 'f1_nitro', width: 1.04, height: 1.04, length: 1.07, kit: 1 },
+  breakout: { template: 'f1_nitro', width: 1.08, height: 0.9, length: 1.15, kit: 0 },
+  takumi: { template: 'drift_coupe', width: 0.94, height: 0.88, length: 0.98, kit: 0 },
+  aftershock: { template: 'cyber_wedge', width: 1.1, height: 1.0, length: 1.04, kit: 1 },
+  gizmo: { template: 'octane_x', width: 0.9, height: 0.9, length: 0.93, kit: 0 },
+  xdevil: { template: 'cyber_wedge', width: 1.08, height: 0.94, length: 1.12, kit: 3 },
+  paladin: { template: 'dominus_v8', width: 0.98, height: 0.98, length: 1.02, kit: 1 },
+  venom: { template: 'drift_coupe', width: 0.9, height: 0.89, length: 0.94, kit: 3 },
+  masamune: { template: 'drift_coupe', width: 1.06, height: 0.93, length: 1.12, kit: 1 },
+  backfire: { template: 'octane_x', width: 0.9, height: 0.92, length: 0.93, kit: 4 },
+  hotshot: { template: 'dominus_v8', width: 1.08, height: 0.95, length: 0.98, kit: 2 },
+  road_hog: { template: 'merc', width: 1.14, height: 1.03, length: 1.12, kit: 4 },
+  endo: { template: 'apex_gt', width: 1.0, height: 0.91, length: 1.04, kit: 3 },
+  jager_619: { template: 'f1_nitro', width: 1.0, height: 0.91, length: 1.12, kit: 4 },
+  mantis: { template: 'cyber_wedge', width: 0.9, height: 0.84, length: 1.16, kit: 0 },
+  twinzer: { template: 'fennec', width: 1.08, height: 0.94, length: 1.07, kit: 1 },
+  cyclone: { template: 'cyber_wedge', width: 1.06, height: 0.97, length: 1.12, kit: 2 },
+  dingo: { template: 'fennec', width: 1.03, height: 0.99, length: 1.04, kit: 4 },
 };
 
 function buildModelSpec(id: CarModelId): CarModelGeometries {
@@ -522,8 +559,78 @@ function buildModelSpec(id: CarModelId): CarModelGeometries {
     for (const hx of [-0.94, -0.66, 0.66, 0.94]) {
       head.push(place(new THREE.CylinderGeometry(0.11, 0.11, 0.1, 12), hx, 0.18, -2.53, Math.PI / 2));
     }
+  } else if (shapeId === 'fennec') {
+    // FENNEC — upright Rocket League rally hatch with its signature square greenhouse.
+    wheels = [
+      { x: -1.2, y: -0.45, z: -1.44, radius: 0.61, width: 0.5, isFront: true },
+      { x: 1.2, y: -0.45, z: -1.44, radius: 0.61, width: 0.5, isFront: true },
+      { x: -1.22, y: -0.43, z: 1.42, radius: 0.63, width: 0.54, isFront: false },
+      { x: 1.22, y: -0.43, z: 1.42, radius: 0.63, width: 0.54, isFront: false },
+    ];
+    wheelSpokes = 7;
+    body.push(
+      extrudeSmoothProfile((s) => {
+        s.moveTo(2.42, -0.16);
+        s.quadraticCurveTo(2.42, 0.2, 2.13, 0.3);
+        s.lineTo(1.02, 0.38);
+        s.quadraticCurveTo(0.77, 0.43, 0.59, 0.86);
+        s.lineTo(0.44, 1.23);
+        s.quadraticCurveTo(0.35, 1.31, 0.16, 1.31);
+        s.lineTo(-0.82, 1.28);
+        s.quadraticCurveTo(-1.06, 1.22, -1.2, 0.88);
+        s.lineTo(-1.38, 0.45);
+        s.quadraticCurveTo(-1.56, 0.34, -2.16, 0.32);
+        s.quadraticCurveTo(-2.42, 0.28, -2.44, -0.16);
+        s.closePath();
+      }, 1.96, 0.14, 0.11, 4),
+    );
+    for (const side of [-1, 1]) {
+      for (const z of [-1.44, 1.42]) {
+        body.push(place(new THREE.TorusGeometry(0.69, 0.13, 10, 28), side * 1.02, -0.28, z, 0, Math.PI / 2));
+      }
+      body.push(place(new THREE.BoxGeometry(0.19, 0.23, 1.35), side * 0.98, -0.2, 0.04));
+      dark.push(
+        place(new THREE.BoxGeometry(0.075, 0.11, 0.92), side * 1.085, 0.02, 0.04),
+        place(new THREE.BoxGeometry(0.2, 0.1, 0.27), side * 0.98, 0.74, -0.92),
+        place(new THREE.BoxGeometry(0.08, 0.16, 0.78), side * 0.88, 0.84, -0.15),
+      );
+      body.push(place(new THREE.BoxGeometry(0.24, 0.12, 0.2), side * 1.04, 0.78, -0.92));
+      glass.push(extrudeSideProfile([
+        [0.48, 0.69], [0.27, 1.13], [-0.72, 1.12], [-1.02, 0.69],
+      ], 0.045, 0.012, 0.01, 1, side * 0.86));
+    }
+    glass.push(
+      extrudeSmoothProfile((s) => {
+        s.moveTo(0.72, 0.66);
+        s.lineTo(0.48, 1.12);
+        s.quadraticCurveTo(0.36, 1.18, 0.2, 1.18);
+        s.lineTo(-0.76, 1.17);
+        s.quadraticCurveTo(-0.95, 1.13, -1.08, 0.66);
+        s.closePath();
+      }, 1.38, 0.035, 0.025, 2),
+    );
+    dark.push(
+      place(new THREE.BoxGeometry(1.18, 0.22, 0.12), 0, 0.04, -2.34),
+      place(new THREE.BoxGeometry(2.38, 0.17, 0.22), 0, -0.16, -2.34),
+      place(new THREE.BoxGeometry(0.1, 0.48, 0.16), -0.7, 0.84, 1.82),
+      place(new THREE.BoxGeometry(0.1, 0.48, 0.16), 0.7, 0.84, 1.82),
+      place(new THREE.BoxGeometry(2.08, 0.12, 0.4), 0, 1.25, 1.94, 0.06),
+      place(new THREE.BoxGeometry(0.78, 0.08, 0.4), 0, 0.52, 1.42),
+    );
+    for (const x of [-0.9, -0.62, 0.62, 0.9]) {
+      head.push(place(new THREE.CylinderGeometry(0.13, 0.13, 0.1, 16), x, 0.2, -2.3, Math.PI / 2));
+    }
+    rim.push(
+      place(new THREE.BoxGeometry(0.32, 0.12, 0.18), 0, 0.13, -2.38),
+      place(new THREE.BoxGeometry(0.82, 0.1, 0.16), 0, -0.01, 2.31),
+    );
+    glow.push(
+      place(new THREE.BoxGeometry(0.28, 0.1, 0.07), -0.96, 0.17, -2.32),
+      place(new THREE.BoxGeometry(0.28, 0.1, 0.07), 0.96, 0.17, -2.32),
+      place(new THREE.BoxGeometry(1.8, 0.11, 0.08), 0, 0.27, 2.29),
+    );
   } else if (shapeId === 'octane') {
-    // 8. OCTANE — enclosed rally coupe silhouette from the supplied reference.
+    // OCTANE — enclosed rally coupe silhouette from the supplied reference.
     wheels = [
       { x: -1.22, y: -0.46, z: -1.43, radius: 0.61, width: 0.48, isFront: true },
       { x: 1.22, y: -0.46, z: -1.43, radius: 0.61, width: 0.48, isFront: true },
@@ -664,6 +771,95 @@ function buildModelSpec(id: CarModelId): CarModelGeometries {
       place(new THREE.CylinderGeometry(0.14, 0.14, 0.12, 12), -0.58, 0.24, -2.35, Math.PI / 2),
       place(new THREE.CylinderGeometry(0.14, 0.14, 0.12, 12), 0.58, 0.24, -2.35, Math.PI / 2),
       place(new THREE.BoxGeometry(0.45, 0.12, 0.12), 0, 1.34, -0.25), // roof light pod
+    );
+  } else if (shapeId === 'merc') {
+    // MERC — unmistakable square-body battle van with an upright windshield.
+    wheels = [
+      { x: -1.27, y: -0.46, z: -1.42, radius: 0.64, width: 0.56, isFront: true },
+      { x: 1.27, y: -0.46, z: -1.42, radius: 0.64, width: 0.56, isFront: true },
+      { x: -1.29, y: -0.43, z: 1.4, radius: 0.66, width: 0.58, isFront: false },
+      { x: 1.29, y: -0.43, z: 1.4, radius: 0.66, width: 0.58, isFront: false },
+    ];
+    wheelSpokes = 6;
+    knobby = true;
+    body.push(
+      extrudeSmoothProfile((s) => {
+        s.moveTo(2.38, -0.14);
+        s.lineTo(2.38, 0.52);
+        s.quadraticCurveTo(2.35, 0.68, 2.08, 0.73);
+        s.lineTo(1.72, 1.46);
+        s.quadraticCurveTo(1.62, 1.58, 1.42, 1.58);
+        s.lineTo(-1.56, 1.55);
+        s.quadraticCurveTo(-1.82, 1.52, -1.9, 1.24);
+        s.lineTo(-2.28, 0.72);
+        s.quadraticCurveTo(-2.42, 0.56, -2.42, -0.14);
+        s.closePath();
+      }, 2.02, 0.14, 0.1, 3),
+    );
+    for (const side of [-1, 1]) {
+      for (const z of [-1.42, 1.4]) {
+        body.push(place(new THREE.TorusGeometry(0.72, 0.14, 10, 24), side * 1.08, -0.29, z, 0, Math.PI / 2));
+      }
+      glass.push(extrudeSideProfile([
+        [1.57, 0.78], [1.32, 1.35], [0.3, 1.36], [0.28, 0.8],
+      ], 0.05, 0.015, 0.01, 1, side * 0.91));
+      glass.push(extrudeSideProfile([
+        [0.1, 0.8], [0.08, 1.35], [-1.28, 1.34], [-1.38, 0.8],
+      ], 0.05, 0.015, 0.01, 1, side * 0.91));
+      dark.push(
+        place(new THREE.BoxGeometry(0.08, 0.58, 0.1), side * 0.94, 1.04, -0.02),
+        place(new THREE.BoxGeometry(0.1, 0.11, 0.72), side * 1.05, 0.02, 0.04),
+        place(new THREE.BoxGeometry(0.24, 0.14, 0.2), side * 1.02, 0.8, -1.22),
+      );
+    }
+    glass.push(extrudeSmoothProfile((s) => {
+      s.moveTo(2.02, 0.68);
+      s.lineTo(1.7, 1.36);
+      s.lineTo(1.52, 1.39);
+      s.lineTo(1.56, 0.73);
+      s.closePath();
+    }, 1.44, 0.03, 0.02, 2));
+    dark.push(
+      place(new THREE.BoxGeometry(1.1, 0.42, 0.14), 0, 0.14, -2.32),
+      place(new THREE.BoxGeometry(2.45, 0.19, 0.2), 0, -0.15, -2.34),
+      place(new THREE.BoxGeometry(1.7, 0.08, 0.42), 0, 1.55, 0.05),
+      place(new THREE.BoxGeometry(0.13, 0.38, 0.12), -0.66, 0.99, 1.96),
+      place(new THREE.BoxGeometry(0.13, 0.38, 0.12), 0.66, 0.99, 1.96),
+      place(new THREE.BoxGeometry(2.1, 0.12, 0.5), 0, 1.37, 2.0),
+    );
+    for (const x of [-0.88, 0.88]) {
+      head.push(place(new THREE.BoxGeometry(0.34, 0.22, 0.12), x, 0.44, -2.34));
+      glow.push(place(new THREE.BoxGeometry(0.25, 0.1, 0.08), x, 0.22, 2.3));
+    }
+  } else if (shapeId === 'scarab') {
+    // SCARAB — rounded compact pod with a pronounced glass bubble canopy.
+    wheels = [
+      { x: -1.08, y: -0.43, z: -1.22, radius: 0.57, width: 0.46, isFront: true },
+      { x: 1.08, y: -0.43, z: -1.22, radius: 0.57, width: 0.46, isFront: true },
+      { x: -1.1, y: -0.42, z: 1.18, radius: 0.59, width: 0.48, isFront: false },
+      { x: 1.1, y: -0.42, z: 1.18, radius: 0.59, width: 0.48, isFront: false },
+    ];
+    wheelSpokes = 5;
+    body.push(place(new THREE.SphereGeometry(1, 32, 22), 0, 0.08, 0).scale(1.19, 0.68, 1.9));
+    body.push(place(new THREE.SphereGeometry(0.9, 24, 16), 0, 0.16, -1.12).scale(1.02, 0.5, 0.82));
+    glass.push(place(new THREE.SphereGeometry(1, 28, 18), 0, 0.62, -0.1).scale(0.84, 0.52, 1.14));
+    for (const side of [-1, 1]) {
+      for (const z of [-1.22, 1.18]) {
+        body.push(place(new THREE.TorusGeometry(0.64, 0.1, 8, 24), side * 0.96, -0.25, z, 0, Math.PI / 2));
+      }
+    }
+    dark.push(
+      place(new THREE.BoxGeometry(1.18, 0.2, 0.14), 0, -0.02, -1.9),
+      place(new THREE.BoxGeometry(2.16, 0.14, 0.18), 0, -0.24, -1.82),
+      place(new THREE.BoxGeometry(1.0, 0.08, 0.14), 0, -0.14, 1.82),
+    );
+    head.push(
+      place(new THREE.SphereGeometry(0.13, 12, 10), -0.72, 0.28, -1.82),
+      place(new THREE.SphereGeometry(0.13, 12, 10), 0.72, 0.28, -1.82),
+    );
+    glow.push(
+      place(new THREE.BoxGeometry(1.54, 0.11, 0.07), 0, 0.23, 1.82),
+      place(new THREE.BoxGeometry(0.9, 0.08, 0.07), 0, 0.22, -1.85),
     );
   } else if (shapeId === 'f1_nitro') {
     // 4. FORMULA X — Open-Wheel Grand Prix Aero

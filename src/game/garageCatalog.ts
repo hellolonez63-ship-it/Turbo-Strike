@@ -100,8 +100,9 @@ export type GarageSave = {
   equippedExplosion: string;
 };
 
-export const GARAGE_SAVE_KEY = 'turbo-strike-garage-v2';
-export const STARTER_CREDITS = 5000;
+export const GARAGE_SAVE_KEY = 'turbo-strike-garage-v3';
+export const LEGACY_GARAGE_SAVE_KEY = 'turbo-strike-garage-v2';
+export const STARTER_CREDITS = 1_000_000;
 export const STARTER_WHEELS = WHEEL_STYLES.filter((wheel) => wheel.price === 0).map((wheel) => wheel.id);
 export const STARTER_EXPLOSIONS = GOAL_EXPLOSIONS.filter((item) => item.price === 0).map((item) => item.id);
 
@@ -120,11 +121,14 @@ export function createStarterGarageSave(): GarageSave {
 export function loadGarageSave(): GarageSave {
   const starter = createStarterGarageSave();
   try {
-    const raw = localStorage.getItem(GARAGE_SAVE_KEY);
+    const currentRaw = localStorage.getItem(GARAGE_SAVE_KEY);
+    const migratingLegacySave = !currentRaw;
+    const raw = currentRaw ?? localStorage.getItem(LEGACY_GARAGE_SAVE_KEY);
     if (!raw) return starter;
     const saved = JSON.parse(raw) as Partial<GarageSave>;
+    const savedCredits = Number.isFinite(saved.credits) ? Math.max(0, Math.floor(saved.credits!)) : starter.credits;
     return {
-      credits: Number.isFinite(saved.credits) ? Math.max(0, Math.floor(saved.credits!)) : starter.credits,
+      credits: migratingLegacySave ? Math.max(STARTER_CREDITS, savedCredits) : savedCredits,
       ownedBodies: Array.isArray(saved.ownedBodies) ? saved.ownedBodies.filter((id): id is string => typeof id === 'string') : [],
       ownedWheels: Array.isArray(saved.ownedWheels) ? [...new Set([...STARTER_WHEELS, ...saved.ownedWheels.filter((id): id is string => typeof id === 'string')])] : STARTER_WHEELS,
       ownedExplosions: Array.isArray(saved.ownedExplosions) ? [...new Set([...STARTER_EXPLOSIONS, ...saved.ownedExplosions.filter((id): id is string => typeof id === 'string')])] : STARTER_EXPLOSIONS,
