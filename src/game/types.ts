@@ -40,6 +40,8 @@ export type ArenaMode =
   | 'superfast_hoops'
   | 'quad_chaos'
   | 'hyper_pinball'
+  | 'car_bowling'
+  | 'volleycar'
   | 'gocar';
 export type GamePhase = 'menu' | 'countdown' | 'play' | 'goal' | 'replay' | 'over';
 export type TeamId = 'blue' | 'orange';
@@ -364,6 +366,22 @@ export interface GocarHudState {
   standings: GocarPlayerHud[];
 }
 
+export interface SportsHud {
+  mode: 'car_bowling' | 'volleycar';
+  status: string;
+  instruction: string;
+  serving: TeamId;
+  bowling?: {
+    frame: number;
+    roll: number;
+    frames: number[][];
+    scores: Array<number | null>;
+    total: number;
+    standing: number;
+    secondsLeft: number;
+  };
+}
+
 export interface HudSnapshot {
   phase: GamePhase;
   matchRunning: boolean;
@@ -381,4 +399,5 @@ export interface HudSnapshot {
   engineReady: boolean;
   webglError: string | null;
   gocar?: GocarHudState | null;
+  sports?: SportsHud | null;
 }
