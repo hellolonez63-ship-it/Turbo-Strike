@@ -370,3 +370,170 @@
 @media (prefers-reduced-motion: reduce) {
   .ts-menu *, .ts-menu *::after { transition: none !important; animation: none !important; }
 }
+
+/* Turbo Strike live HUD: a coherent broadcast-grade cockpit, separate from the menu skin. */
+.ts-match-hud {
+  --hud-ink: #06101a;
+  --hud-glass: rgba(5, 15, 25, .84);
+  --hud-line: rgba(150, 225, 245, .23);
+  --hud-cyan: #69e6ff;
+  --hud-orange: #ffad69;
+  color: #f3fbff;
+  font-family: 'Plus Jakarta Sans', 'Segoe UI', sans-serif;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, .35);
+}
+.ts-match-hud :is(button, kbd) { font-family: inherit; }
+.ts-match-hud button { transition: background-color .18s ease, border-color .18s ease, color .18s ease, transform .18s ease, box-shadow .18s ease; }
+.ts-match-hud .ts-match-score-wrap { position: relative; z-index: 1; }
+.ts-match-hud .ts-match-scorecard {
+  border: 1px solid var(--hud-line);
+  border-radius: 5px 14px 5px 14px;
+  background: linear-gradient(112deg, rgba(4, 15, 25, .96), rgba(9, 27, 40, .91));
+  box-shadow: 0 16px 48px rgba(0, 0, 0, .46), 0 0 0 1px rgba(255,255,255,.035) inset, 0 0 24px rgba(53, 197, 230, .08);
+  backdrop-filter: blur(16px);
+  font-family: 'Oxanium', 'Plus Jakarta Sans', sans-serif;
+  position: relative;
+}
+.ts-match-hud .ts-match-scorecard::before {
+  content: ''; position: absolute; top: 0; left: 18px; width: 74px; height: 2px;
+  background: linear-gradient(90deg, var(--hud-cyan), transparent);
+  box-shadow: 0 0 12px rgba(105,230,255,.72);
+}
+.ts-match-hud .ts-match-scorecard:not(.ts-match-golf-score) > div:first-child {
+  color: #dff8ff;
+  border-color: rgba(105, 230, 255, .36);
+  background: linear-gradient(125deg, rgba(0, 173, 219, .33), rgba(5, 52, 81, .26));
+}
+.ts-match-hud .ts-match-scorecard:not(.ts-match-golf-score) > div:last-child {
+  border-color: rgba(255, 173, 105, .37);
+  background: linear-gradient(125deg, rgba(152, 68, 23, .2), rgba(245, 123, 42, .28));
+  color: #ffe0c7;
+}
+.ts-match-hud .ts-match-scorecard:not(.ts-match-golf-score) > div:nth-child(2) {
+  min-width: 112px;
+  text-align: center;
+  font-size: 29px;
+  letter-spacing: .08em;
+  text-shadow: 0 0 18px rgba(255,255,255,.18);
+}
+.ts-match-hud .ts-match-scorecard:not(.ts-match-golf-score) > div:first-child > span:first-child,
+.ts-match-hud .ts-match-scorecard:not(.ts-match-golf-score) > div:last-child > span:first-child {
+  font-size: 10px; letter-spacing: .19em; opacity: .82;
+}
+.ts-match-hud .ts-match-golf-score { border-color: rgba(105,230,255,.28); }
+.ts-match-hud .ts-match-golf-score > div:first-child { border-color: rgba(105,230,255,.35); background: linear-gradient(145deg, rgba(4,171,196,.24), rgba(6,37,49,.4)); color: #baf7ff; }
+.ts-match-hud .ts-match-golf-score > div:last-child { border-color: rgba(105,230,255,.35); background: linear-gradient(145deg, rgba(4,171,196,.2), rgba(6,37,49,.4)); }
+.ts-match-hud .ts-match-sport-score { padding: 13px 16px; border-color: rgba(105,230,255,.3); }
+.ts-match-hud .ts-match-sport-score h2,
+.ts-match-hud .ts-match-sport-score > div:first-child { letter-spacing: .16em; }
+.ts-match-hud .ts-match-sport-score button {
+  border: 1px solid rgba(127, 220, 245, .25); border-radius: 4px 9px 4px 9px;
+  background: rgba(80, 196, 229, .08); color: #c9f5ff; padding: 5px 10px;
+}
+.ts-match-hud .ts-match-sport-score button:hover { background: rgba(68, 199, 231, .2); border-color: var(--hud-cyan); }
+.ts-match-hud .ts-match-difficulty,
+.ts-match-hud .ts-match-actions button,
+.ts-match-hud .ts-match-standings,
+.ts-match-hud .ts-match-golf-score ~ div {
+  border-color: var(--hud-line);
+  background: var(--hud-glass);
+  backdrop-filter: blur(12px);
+}
+.ts-match-hud .ts-match-difficulty {
+  top: auto; right: 26px; bottom: 188px; padding: 6px 10px;
+  border-radius: 3px 9px 3px 9px; color: #d8c3ff;
+  font-size: 9px; letter-spacing: .13em; text-transform: uppercase;
+}
+.ts-match-hud .ts-match-actions { top: 18px; right: 22px; gap: 6px; }
+.ts-match-hud .ts-match-actions button {
+  min-height: 31px; padding: 7px 10px; border-radius: 3px 9px 3px 9px;
+  border-color: rgba(160, 218, 238, .18); background: rgba(4, 16, 27, .78);
+  color: #c5d8e1; font-size: 9px; letter-spacing: .1em;
+}
+.ts-match-hud .ts-match-actions button:hover { transform: translateY(-1px); border-color: rgba(105,230,255,.65); color: #fff; box-shadow: 0 0 18px rgba(58,200,229,.14); }
+.ts-match-hud .ts-match-standings {
+  top: 18px; left: 22px; border-color: rgba(105,230,255,.2); border-radius: 4px 12px 4px 12px;
+  box-shadow: 0 12px 36px rgba(0,0,0,.3);
+}
+.ts-match-hud .ts-match-standings > div:first-child { color: #a7f2ff; font-size: 9px; letter-spacing: .16em; }
+.ts-match-hud .ts-match-standings button { border-color: rgba(159,218,237,.12); border-radius: 3px 7px 3px 7px; }
+.ts-match-hud .ts-match-standings button:hover { transform: translateX(2px); }
+.ts-match-hud .ts-match-telemetry {
+  max-width: min(520px, 48vw); padding: 12px 15px 11px;
+  border: 1px solid rgba(144, 208, 227, .18); border-radius: 4px 13px 4px 13px;
+  background: linear-gradient(135deg, rgba(4, 14, 23, .88), rgba(8, 27, 39, .76));
+  box-shadow: 0 12px 32px rgba(0,0,0,.26); backdrop-filter: blur(12px);
+}
+.ts-match-telemetry-title { margin-bottom: 7px; color: #83dff2; font-size: 8px; font-weight: 900; letter-spacing: .2em; }
+.ts-match-telemetry-title span { color: #ffb773; padding: 0 5px; }
+.ts-match-inputs { display: grid; gap: 4px; color: #afc4ce; font-size: 10px; line-height: 1.6; }
+.ts-match-telemetry kbd {
+  min-width: 19px; padding: 2px 5px !important; border: 1px solid rgba(114,214,237,.3) !important;
+  border-radius: 3px !important; background: rgba(68,184,208,.1) !important;
+  color: #d9f7ff !important; font-size: 9px !important; box-shadow: 0 1px 0 rgba(255,255,255,.08) inset;
+}
+.ts-match-speed-readout { display: flex; gap: 16px; align-items: center; border-top: 1px solid rgba(152,216,236,.12); margin-top: 8px; padding-top: 7px; }
+.ts-match-speed-readout > div { color: #91aab5; font-size: 9px !important; letter-spacing: .09em !important; }
+.ts-match-speed-readout strong { color: #e5fbff; font-size: 14px; }
+.ts-match-speed-readout > div:last-child { color: #ffc47f; }
+.ts-match-hud .ts-match-boost { width: 138px; height: 138px; margin: 0 4px 0 16px; filter: drop-shadow(0 10px 25px rgba(0,0,0,.45)); }
+.ts-match-hud .ts-match-boost svg circle:first-of-type { fill: rgba(4,15,24,.94); stroke: rgba(167,224,238,.14); }
+.ts-match-hud .ts-match-boost svg circle:last-of-type { stroke-width: 10; }
+.ts-match-hud .ts-match-boost svg { width: 138px; height: 138px; }
+.ts-match-hud .ts-match-boost > div:last-child > div:first-child { font-size: 38px; color: #f3fdff; text-shadow: 0 0 20px rgba(255,171,95,.66); }
+.ts-match-hud .ts-match-boost > div:last-child > div:last-child { color: #ffbf7d; font-size: 9px; letter-spacing: .23em; }
+.ts-match-hud .ts-match-difficulty { box-shadow: 0 8px 24px rgba(0,0,0,.24); }
+.ts-match-hud .ts-match-score-wrap + section,
+.ts-match-hud section[aria-label="Mystery mode rules"] {
+  border-radius: 4px 12px 4px 12px; border-color: rgba(184,142,255,.3);
+  background: linear-gradient(120deg, rgba(11, 10, 27, .9), rgba(17, 17, 38, .78));
+  box-shadow: 0 14px 40px rgba(0,0,0,.3); backdrop-filter: blur(14px);
+}
+.ts-match-hud section[aria-label="Mystery mode rules"] { top: 92px; border-color: rgba(184,142,255,.3); }
+.ts-match-hud kbd:focus-visible, .ts-match-hud button:focus-visible { outline: 2px solid var(--hud-cyan); outline-offset: 2px; }
+.ts-match-hud > button { border-radius: 3px 9px 3px 9px; border-color: rgba(105,230,255,.35); background: rgba(3,15,25,.9); color: #b9f5ff; }
+.ts-match-hud .lucky-toast-active { border-radius: 4px 14px 4px 14px; backdrop-filter: blur(12px); }
+.ts-match-hud [class*="replay"] { backdrop-filter: blur(10px); }
+@media (max-width: 760px) {
+  .ts-match-hud { padding: 10px 10px; }
+  .ts-match-hud .ts-match-score-wrap { padding-top: 47px; }
+  .ts-match-hud .ts-match-scorecard:not(.ts-match-golf-score) > div:first-child,
+  .ts-match-hud .ts-match-scorecard:not(.ts-match-golf-score) > div:last-child { gap: 6px; padding: 7px 10px; font-size: 21px; }
+  .ts-match-hud .ts-match-scorecard:not(.ts-match-golf-score) > div:nth-child(2) { min-width: 72px; padding: 7px 8px; font-size: 22px; }
+  .ts-match-hud .ts-match-actions { top: 8px; right: 8px; max-width: 76vw; gap: 4px; }
+  .ts-match-hud .ts-match-actions button { min-height: 27px; padding: 5px 7px; font-size: 8px; }
+  .ts-match-hud .ts-match-standings { top: 8px; left: 8px; width: min(220px, 45vw); padding: 8px; }
+  .ts-match-hud .ts-match-standings .ts-panel-scroll { max-height: 180px; }
+  .ts-match-hud .ts-match-telemetry { max-width: calc(100vw - 120px); padding: 8px 9px; }
+  .ts-match-inputs { font-size: 9px; }
+  .ts-match-inputs > div:nth-child(3) { display: none; }
+  .ts-match-speed-readout { gap: 8px; flex-wrap: wrap; }
+  .ts-match-hud .ts-match-boost { width: 94px; height: 94px; margin: 0; }
+  .ts-match-hud .ts-match-boost svg { width: 94px; height: 94px; }
+  .ts-match-hud .ts-match-boost > div:last-child > div:first-child { font-size: 27px; }
+  .ts-match-hud .ts-match-boost > div:last-child > div:last-child { font-size: 7px; }
+  .ts-match-hud .ts-match-difficulty { right: 8px; bottom: 118px; font-size: 8px; }
+  .ts-match-hud section[aria-label="Mystery mode rules"] { top: 100px; width: min(92vw, 540px); }
+}
+@media (max-width: 480px) {
+  .ts-match-hud .ts-match-telemetry { max-width: calc(100vw - 98px); }
+  .ts-match-inputs > div:nth-child(2) { display: none; }
+  .ts-match-hud .ts-match-boost { width: 82px; height: 82px; }
+  .ts-match-hud .ts-match-boost svg { width: 82px; height: 82px; }
+  .ts-match-hud .ts-match-boost > div:last-child > div:first-child { font-size: 24px; }
+  .ts-match-hud .ts-match-golf-score { max-width: calc(100vw - 16px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ts-match-hud *, .ts-match-hud *::before, .ts-match-hud *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}
+.ts-match-result-card {
+  position: relative; overflow: hidden; border: 1px solid rgba(255,191,115,.38) !important;
+  border-radius: 4px 14px 4px 14px !important;
+  background: linear-gradient(135deg, rgba(7,23,34,.97), rgba(14,29,48,.96)) !important;
+  box-shadow: 0 14px 42px rgba(0,0,0,.34), 0 0 26px rgba(105,230,255,.07);
+}
+.ts-match-result-card::before { content: ''; position: absolute; top: 0; left: 0; width: 4px; height: 100%; background: linear-gradient(#7cecff, #ffbd73); }
+.ts-match-result-card h2 { padding-left: 5px; font-family: 'Oxanium', sans-serif; letter-spacing: .08em; }
+.ts-match-result-card p { padding: 8px 9px; border-radius: 3px 8px 3px 8px; background: rgba(120,208,231,.08); color: #c0d3dc; font-size: 10px !important; letter-spacing: .08em; }
+.ts-match-result-card p strong { color: #f8d09d; }
+.ts-match-result-card .ts-panel-scroll > div { padding: 6px 8px; border-bottom: 1px solid rgba(156,214,232,.09); }

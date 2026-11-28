@@ -17,7 +17,7 @@ export function SportsScoreboard({ sports, blue, orange, onMenu, onReset, onExit
 }) {
   const bowling = sports.bowling;
   return (
-    <section aria-label={bowling ? 'Car Bowling scoreboard' : 'Volleycar scoreboard'} className="relative max-w-[94vw] rounded-xl border border-cyan-200/25 bg-slate-950/90 p-3 text-center shadow-2xl backdrop-blur-md">
+    <section aria-label={bowling ? 'Car Bowling scoreboard' : 'Volleycar scoreboard'} className="ts-match-scorecard ts-match-sport-score relative max-w-[94vw] rounded-xl border border-cyan-200/25 bg-slate-950/90 p-3 text-center shadow-2xl backdrop-blur-md">
       <div className="mb-1 text-[10px] font-bold tracking-[0.22em] text-cyan-200 uppercase">
         {bowling ? 'CAR BOWLING · TEN-PIN CHALLENGE' : 'VOLLEYCAR · FIRST TO 11 · WIN BY TWO'}
         {sports.format && <span className="mt-0.5 block text-amber-200">11-PLAYER FREE-FOR-ALL · YOU + 10 AIs</span>}

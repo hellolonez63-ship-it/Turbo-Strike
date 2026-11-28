@@ -787,17 +787,17 @@ export default function App() {
 
       {/* In-Game HUD */}
       {!menuOpen && (
-        <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between px-6 py-4">
-          <div className="absolute right-4 bottom-44 rounded border border-violet-300/25 bg-slate-950/85 px-2 py-1 text-[10px] font-bold text-violet-200" aria-label="Current AI difficulty">AI: {DIFFICULTIES[hud.difficulty ?? difficulty].label.toUpperCase()}</div>
+        <div className={`ts-match-hud ts-match-${hud.gocar ? 'gocar' : hud.sports ? 'sports' : hud.batSports ? 'bat-sports' : 'arena'} pointer-events-none fixed inset-0 z-10 flex flex-col justify-between px-6 py-4`}>
+          <div className="ts-match-difficulty absolute right-4 bottom-44 rounded border border-violet-300/25 bg-slate-950/85 px-2 py-1 text-[10px] font-bold text-violet-200" aria-label="Current AI difficulty">AI: {DIFFICULTIES[hud.difficulty ?? difficulty].label.toUpperCase()}</div>
           {/* Scoreboard */}
-          <div className={`flex items-start justify-center ${hud.sports || hud.batSports ? 'pt-14 md:pt-0' : ''}`}>
+          <div className={`ts-match-score-wrap flex items-start justify-center ${hud.sports || hud.batSports ? 'pt-14 md:pt-0' : ''}`}>
             {hud.batSports ? (
               <BatSportsScoreboard state={hud.batSports} blue={hud.scoreBlue} orange={hud.scoreOrange} onMenu={() => engineRef.current?.openMenu()} onReset={() => engineRef.current?.resetMatch()} onExit={() => engineRef.current?.exitToMenu()} />
             ) : hud.sports ? (
               <SportsScoreboard sports={hud.sports} blue={hud.scoreBlue} orange={hud.scoreOrange}
                 onMenu={() => engineRef.current?.openMenu()} onReset={() => engineRef.current?.resetMatch()} onExit={() => engineRef.current?.exitToMenu()} />
             ) : hud.gocar ? (
-              <div className="flex items-center overflow-hidden rounded-xl border border-emerald-400/35 bg-[#0a131c]/92 shadow-2xl">
+              <div className="ts-match-scorecard ts-match-golf-score flex items-center overflow-hidden rounded-xl border border-emerald-400/35 bg-[#0a131c]/92 shadow-2xl">
                 <div className="font-display flex items-center gap-3 border-r-2 border-emerald-400/45 bg-gradient-to-br from-emerald-500/35 to-teal-900/30 px-4 py-2 text-emerald-200">
                   <div>
                     <div className="text-[10px] font-bold tracking-widest text-emerald-300 uppercase">
@@ -855,7 +855,7 @@ export default function App() {
                 </div>
               </div>
             ) : (
-              <div className="flex items-center overflow-hidden rounded-xl border border-white/15 bg-[#0a0e1c]/90 shadow-2xl">
+              <div className="ts-match-scorecard flex items-center overflow-hidden rounded-xl border border-white/15 bg-[#0a0e1c]/90 shadow-2xl">
                 <div className="font-display flex items-center gap-3 border-r-2 border-sky-400/55 bg-gradient-to-br from-sky-500/40 to-blue-800/25 px-5 py-2.5 text-[26px] font-bold tracking-wide text-sky-200">
                   <span className="text-xs font-semibold tracking-widest opacity-90">BLUE</span>
                   <span className="font-mono-num">{hud.scoreBlue}</span>
@@ -1000,7 +1000,7 @@ export default function App() {
 
           {/* GOCAR Dedicated Lanes & Unique Ball Standings */}
           {!uiHidden && hud.gocar && hud.gocar.standings.length > 0 && (
-            <div className="pointer-events-auto fixed top-4 left-6 w-[305px] rounded-xl border border-emerald-400/30 bg-[#08111c]/90 px-3.5 py-2.5 shadow-2xl">
+            <div className="ts-match-standings pointer-events-auto fixed top-4 left-6 w-[305px] rounded-xl border border-emerald-400/30 bg-[#08111c]/90 px-3.5 py-2.5 shadow-2xl">
               <div className="mb-1.5 flex items-center justify-between text-[10px] font-bold tracking-[0.18em] text-emerald-300 uppercase">
                 <span>GOCAR Standings</span>
                 <span className="text-slate-400">
@@ -1085,7 +1085,7 @@ export default function App() {
 
           {/* Sports modes keep their compact menu/restart buttons in their scoreboard. */}
           {!uiHidden && !hud.sports && !hud.batSports && (
-            <div className="pointer-events-auto fixed top-4 right-6 flex max-w-[460px] flex-wrap justify-end gap-2">
+            <div className="ts-match-actions pointer-events-auto fixed top-4 right-6 flex max-w-[460px] flex-wrap justify-end gap-2">
               <button
                 type="button"
                 onClick={(e) => {
@@ -1260,8 +1260,10 @@ export default function App() {
           {/* Bottom Telemetry + Controls & Boost Gauge */}
           {!uiHidden && (
             <div className="flex items-end justify-between">
-              <div className="rounded-xl border border-white/12 bg-[#0a0e1c]/88 px-4 py-3 text-xs leading-relaxed text-slate-300">
-                <div>
+              <div className="ts-match-telemetry rounded-xl border border-white/12 bg-[#0a0e1c]/88 px-4 py-3 text-xs leading-relaxed text-slate-300">
+                <div className="ts-match-telemetry-title">PILOT INPUT <span>·</span> LIVE TELEMETRY</div>
+                <div className="ts-match-inputs">
+                  <div>
                   <kbd className="mx-0.5 inline-block rounded border border-white/25 bg-white/12 px-1.5 py-0.5 text-[11px] font-semibold text-white">
                     W
                   </kbd>
@@ -1338,16 +1340,15 @@ export default function App() {
                     </>
                   )}
                 </div>
-                <div className="font-mono-num mt-1.5 text-xs font-semibold tracking-wider text-slate-300">
-                  CAR: {hud.carKph} KPH
                 </div>
-                <div className="font-mono-num text-xs font-semibold tracking-wider text-amber-300">
-                  {hud.ballReadout}
+                <div className="ts-match-speed-readout">
+                  <div className="font-mono-num text-xs font-semibold tracking-wider text-slate-300">CAR <strong>{hud.carKph}</strong> KPH</div>
+                  <div className="font-mono-num text-xs font-semibold tracking-wider text-amber-300">{hud.ballReadout}</div>
                 </div>
               </div>
 
               {/* Radial Boost Gauge */}
-              <div className="relative flex h-[152px] w-[152px] items-center justify-center">
+              <div className="ts-match-boost relative flex h-[152px] w-[152px] items-center justify-center">
                 <svg
                   className="absolute inset-0 rotate-[135deg]"
                   width="152"
@@ -1416,7 +1417,7 @@ export default function App() {
           {menuPage === 'setup' && <>
             {/* Post-Match Result Card */}
             {matchResult && (
-              <div className="rounded-lg border border-amber-400/45 bg-[#101c3e]/95 px-3.5 py-2.5">
+              <div className="ts-match-result-card rounded-lg border border-amber-400/45 bg-[#101c3e]/95 px-3.5 py-2.5">
                 {hud.gocar && hud.gocar.standings.length > 0 ? (
                   <>
                     <h2 className="font-display text-lg font-bold tracking-wider text-emerald-300 uppercase italic">
