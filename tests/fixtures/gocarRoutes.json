@@ -1,0 +1,842 @@
+[
+  {
+    "args": [
+      0,
+      -18,
+      20,
+      0,
+      95
+    ],
+    "expected": {
+      "aimU": 0,
+      "aimV": 95,
+      "blockedDirect": false
+    }
+  },
+  {
+    "args": [
+      0,
+      -12,
+      30,
+      0,
+      95
+    ],
+    "expected": {
+      "aimU": 0,
+      "aimV": 95,
+      "blockedDirect": false
+    }
+  },
+  {
+    "args": [
+      0,
+      -6,
+      40,
+      0,
+      95
+    ],
+    "expected": {
+      "aimU": 0,
+      "aimV": 95,
+      "blockedDirect": false
+    }
+  },
+  {
+    "args": [
+      1,
+      -18,
+      20,
+      -8,
+      125
+    ],
+    "expected": {
+      "aimU": -12,
+      "aimV": 109.5,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      1,
+      -12,
+      30,
+      -8,
+      125
+    ],
+    "expected": {
+      "aimU": -15,
+      "aimV": 95.5,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      1,
+      -6,
+      40,
+      -8,
+      125
+    ],
+    "expected": {
+      "aimU": -4.5,
+      "aimV": 81.5,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      2,
+      -18,
+      20,
+      0,
+      115
+    ],
+    "expected": {
+      "aimU": 0,
+      "aimV": 115,
+      "blockedDirect": false
+    }
+  },
+  {
+    "args": [
+      2,
+      -12,
+      30,
+      0,
+      115
+    ],
+    "expected": {
+      "aimU": 0,
+      "aimV": 115,
+      "blockedDirect": false
+    }
+  },
+  {
+    "args": [
+      2,
+      -6,
+      40,
+      0,
+      115
+    ],
+    "expected": {
+      "aimU": 0,
+      "aimV": 115,
+      "blockedDirect": false
+    }
+  },
+  {
+    "args": [
+      3,
+      -18,
+      20,
+      -10,
+      107
+    ],
+    "expected": {
+      "aimU": -10,
+      "aimV": 107,
+      "blockedDirect": false
+    }
+  },
+  {
+    "args": [
+      3,
+      -12,
+      30,
+      -10,
+      107
+    ],
+    "expected": {
+      "aimU": -10,
+      "aimV": 107,
+      "blockedDirect": false
+    }
+  },
+  {
+    "args": [
+      3,
+      -6,
+      40,
+      -10,
+      107
+    ],
+    "expected": {
+      "aimU": -10,
+      "aimV": 107,
+      "blockedDirect": false
+    }
+  },
+  {
+    "args": [
+      4,
+      -18,
+      20,
+      0,
+      117
+    ],
+    "expected": {
+      "aimU": 0,
+      "aimV": 117,
+      "blockedDirect": false
+    }
+  },
+  {
+    "args": [
+      4,
+      -12,
+      30,
+      0,
+      117
+    ],
+    "expected": {
+      "aimU": 0,
+      "aimV": 117,
+      "blockedDirect": false
+    }
+  },
+  {
+    "args": [
+      4,
+      -6,
+      40,
+      0,
+      117
+    ],
+    "expected": {
+      "aimU": 0,
+      "aimV": 117,
+      "blockedDirect": false
+    }
+  },
+  {
+    "args": [
+      5,
+      -18,
+      20,
+      -11,
+      147
+    ],
+    "expected": {
+      "aimU": -18,
+      "aimV": 116.5,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      5,
+      -12,
+      30,
+      -11,
+      147
+    ],
+    "expected": {
+      "aimU": -18,
+      "aimV": 64,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      5,
+      -6,
+      40,
+      -11,
+      147
+    ],
+    "expected": {
+      "aimU": -18,
+      "aimV": 60.5,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      6,
+      -18,
+      20,
+      0,
+      133
+    ],
+    "expected": {
+      "aimU": -7.5,
+      "aimV": 102.5,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      6,
+      -12,
+      30,
+      0,
+      133
+    ],
+    "expected": {
+      "aimU": -12,
+      "aimV": 92,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      6,
+      -6,
+      40,
+      0,
+      133
+    ],
+    "expected": {
+      "aimU": -1.5,
+      "aimV": 71,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      7,
+      -18,
+      20,
+      0,
+      151
+    ],
+    "expected": {
+      "aimU": 13.5,
+      "aimV": 57,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      7,
+      -12,
+      30,
+      0,
+      151
+    ],
+    "expected": {
+      "aimU": 13.5,
+      "aimV": 57,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      7,
+      -6,
+      40,
+      0,
+      151
+    ],
+    "expected": {
+      "aimU": 13.5,
+      "aimV": 57,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      8,
+      -18,
+      20,
+      0,
+      137
+    ],
+    "expected": {
+      "aimU": -7.5,
+      "aimV": 81.5,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      8,
+      -12,
+      30,
+      0,
+      137
+    ],
+    "expected": {
+      "aimU": 0,
+      "aimV": 137,
+      "blockedDirect": false
+    }
+  },
+  {
+    "args": [
+      8,
+      -6,
+      40,
+      0,
+      137
+    ],
+    "expected": {
+      "aimU": 0,
+      "aimV": 137,
+      "blockedDirect": false
+    }
+  },
+  {
+    "args": [
+      9,
+      -18,
+      20,
+      0,
+      129
+    ],
+    "expected": {
+      "aimU": -3,
+      "aimV": 57,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      9,
+      -12,
+      30,
+      0,
+      129
+    ],
+    "expected": {
+      "aimU": -3,
+      "aimV": 60.5,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      9,
+      -6,
+      40,
+      0,
+      129
+    ],
+    "expected": {
+      "aimU": -3,
+      "aimV": 67.5,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      10,
+      -18,
+      20,
+      0,
+      163
+    ],
+    "expected": {
+      "aimU": -6,
+      "aimV": 95.5,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      10,
+      -12,
+      30,
+      0,
+      163
+    ],
+    "expected": {
+      "aimU": 0,
+      "aimV": 163,
+      "blockedDirect": false
+    }
+  },
+  {
+    "args": [
+      10,
+      -6,
+      40,
+      0,
+      163
+    ],
+    "expected": {
+      "aimU": 0,
+      "aimV": 163,
+      "blockedDirect": false
+    }
+  },
+  {
+    "args": [
+      11,
+      -18,
+      20,
+      0,
+      158
+    ],
+    "expected": {
+      "aimU": -10.5,
+      "aimV": 109.5,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      11,
+      -12,
+      30,
+      0,
+      158
+    ],
+    "expected": {
+      "aimU": -3,
+      "aimV": 92,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      11,
+      -6,
+      40,
+      0,
+      158
+    ],
+    "expected": {
+      "aimU": 0,
+      "aimV": 158,
+      "blockedDirect": false
+    }
+  },
+  {
+    "args": [
+      12,
+      -18,
+      20,
+      0,
+      155
+    ],
+    "expected": {
+      "aimU": -15,
+      "aimV": 88.5,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      12,
+      -12,
+      30,
+      0,
+      155
+    ],
+    "expected": {
+      "aimU": -16.5,
+      "aimV": 88.5,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      12,
+      -6,
+      40,
+      0,
+      155
+    ],
+    "expected": {
+      "aimU": -3,
+      "aimV": 99,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      13,
+      -18,
+      20,
+      11,
+      159
+    ],
+    "expected": {
+      "aimU": 11,
+      "aimV": 159,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      13,
+      -12,
+      30,
+      11,
+      159
+    ],
+    "expected": {
+      "aimU": 11,
+      "aimV": 159,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      13,
+      -6,
+      40,
+      11,
+      159
+    ],
+    "expected": {
+      "aimU": 11,
+      "aimV": 159,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      14,
+      -18,
+      20,
+      -9,
+      173
+    ],
+    "expected": {
+      "aimU": -10.5,
+      "aimV": 169,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      14,
+      -12,
+      30,
+      -9,
+      173
+    ],
+    "expected": {
+      "aimU": -15,
+      "aimV": 134,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      14,
+      -6,
+      40,
+      -9,
+      173
+    ],
+    "expected": {
+      "aimU": -3,
+      "aimV": 123.5,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      15,
+      -18,
+      20,
+      -11,
+      191
+    ],
+    "expected": {
+      "aimU": -7.5,
+      "aimV": 64,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      15,
+      -12,
+      30,
+      -11,
+      191
+    ],
+    "expected": {
+      "aimU": -9,
+      "aimV": 64,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      15,
+      -6,
+      40,
+      -11,
+      191
+    ],
+    "expected": {
+      "aimU": -9,
+      "aimV": 60.5,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      16,
+      -18,
+      20,
+      0,
+      210
+    ],
+    "expected": {
+      "aimU": -10.5,
+      "aimV": 109.5,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      16,
+      -12,
+      30,
+      0,
+      210
+    ],
+    "expected": {
+      "aimU": -15,
+      "aimV": 78,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      16,
+      -6,
+      40,
+      0,
+      210
+    ],
+    "expected": {
+      "aimU": -3,
+      "aimV": 71,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      17,
+      -18,
+      20,
+      0,
+      179
+    ],
+    "expected": {
+      "aimU": -3,
+      "aimV": 172.5,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      17,
+      -12,
+      30,
+      0,
+      179
+    ],
+    "expected": {
+      "aimU": -3,
+      "aimV": 60.5,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      17,
+      -6,
+      40,
+      0,
+      179
+    ],
+    "expected": {
+      "aimU": -6,
+      "aimV": 155,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      18,
+      -18,
+      20,
+      0,
+      185
+    ],
+    "expected": {
+      "aimU": 0,
+      "aimV": 185,
+      "blockedDirect": false
+    }
+  },
+  {
+    "args": [
+      18,
+      -12,
+      30,
+      0,
+      185
+    ],
+    "expected": {
+      "aimU": 0,
+      "aimV": 185,
+      "blockedDirect": false
+    }
+  },
+  {
+    "args": [
+      18,
+      -6,
+      40,
+      0,
+      185
+    ],
+    "expected": {
+      "aimU": 0,
+      "aimV": 185,
+      "blockedDirect": false
+    }
+  },
+  {
+    "args": [
+      19,
+      -18,
+      20,
+      0,
+      196
+    ],
+    "expected": {
+      "aimU": -13.5,
+      "aimV": 127,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      19,
+      -12,
+      30,
+      0,
+      196
+    ],
+    "expected": {
+      "aimU": -4.5,
+      "aimV": 85,
+      "blockedDirect": true
+    }
+  },
+  {
+    "args": [
+      19,
+      -6,
+      40,
+      0,
+      196
+    ],
+    "expected": {
+      "aimU": -4.5,
+      "aimV": 106,
+      "blockedDirect": true
+    }
+  }
+]

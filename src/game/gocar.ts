@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MinPriorityQueue } from './minPriorityQueue';
 import { GOCAR_BALL_R, GOCAR_HOLES, type GocarPowerId, type GocarPowerInfo } from './types';
 
 export const GOCAR_LANE_HALF_W = 24;
@@ -2232,6 +2233,15 @@ export interface GocarShotPathAnalysis {
   maxSafeBallSpeed: number;
 }
 
+// Three normally updates transforms even for invisible objects. Hidden holes
+// have no matrix-based physics; update them again as soon as they become visible.
+class GocarHoleGroup extends THREE.Group {
+  override updateMatrixWorld(force?: boolean): void {
+    if (!this.visible) return;
+    super.updateMatrixWorld(force);
+  }
+}
+
 export class GocarWorld {
   readonly holes: GocarHoleSpec[];
   readonly laneCount: number;
@@ -2268,6 +2278,8 @@ export class GocarWorld {
   private activePowersSet = new Set<GocarPowerId>();
   private readonly animDummy = new THREE.Object3D();
   private readonly ballNavCache: Array<HoleBallNavField | null> = [];
+  // Course specs are fixed for this world. Share obstacle grids across all racers.
+  private readonly carNavCache = new Map<number, Uint8Array>();
 
   constructor(
     laneCount: number,
@@ -2522,7 +2534,7 @@ export class GocarWorld {
     // 3. Build 20 independent holeGroups — only +-1 hole around the active hole stays visible!
     for (let hi = 0; hi < holeCount; hi++) {
       const h = this.holes[hi];
-      const holeGroup = new THREE.Group();
+      const holeGroup = new GocarHoleGroup();
       holeGroup.visible = hi <= 1;
       this.holeGroups.push(holeGroup);
       this.group.add(holeGroup);
@@ -3140,6 +3152,20 @@ export class GocarWorld {
       holeBoundMat,
     );
     this.group.add(this.playerEndWall);
+
+    // Rails, terrain, trees and prop transforms never change. Instance matrices
+    // still animate independently; only gates and windmill pivots need local updates.
+    const animated = new Set<THREE.Object3D>([
+      ...this.movingGates.map((gate) => gate.mesh),
+      ...this.windmills.map((mill) => mill.bladeGroup),
+    ]);
+    for (const holeGroup of this.holeGroups) {
+      holeGroup.traverse((object) => {
+        if (animated.has(object)) return;
+        object.updateMatrix();
+        object.matrixAutoUpdate = false;
+      });
+    }
   }
 
   getSimTime(): number {
@@ -4314,35 +4340,35 @@ export class GocarWorld {
       const gScore = new Float32Array(total).fill(1e9);
       const parent = new Int32Array(total).fill(-1);
       const closed = new Uint8Array(total);
-      const passable = new Uint8Array(total);
-
-      for (let r = 0; r < rows; r++) {
-        const v = NAV_V_MIN + r * NAV_V_STEP;
-        for (let c = 0; c < cols; c++) {
-          const u = NAV_U_MIN + c * NAV_U_STEP;
-          passable[r * cols + c] = this.isPointClear(hole, u, v, 1.55, avoidWater) ? 1 : 0;
+      const cacheKey = hole.index * 2 + (avoidWater ? 1 : 0);
+      let baseGrid = this.carNavCache.get(cacheKey);
+      if (!baseGrid) {
+        baseGrid = new Uint8Array(total);
+        for (let r = 0; r < rows; r++) {
+          const v = NAV_V_MIN + r * NAV_V_STEP;
+          for (let c = 0; c < cols; c++) {
+            const u = NAV_U_MIN + c * NAV_U_STEP;
+            baseGrid[r * cols + c] = this.isPointClear(hole, u, v, 1.55, avoidWater) ? 1 : 0;
+          }
         }
+        this.carNavCache.set(cacheKey, baseGrid);
       }
+      // Start/goal overrides belong only to this query, never the shared grid.
+      const passable = baseGrid.slice();
       passable[startIdx] = 1;
       passable[goalIdx] = 1;
 
       gScore[startIdx] = 0;
-      const openIdx: number[] = [startIdx];
-      const openF: number[] = [Math.hypot(goalU - carU, goalV - carV)];
+      const open = new MinPriorityQueue();
+      open.push(startIdx, Math.hypot(goalU - carU, goalV - carV));
       const drs = [-1, 1, 0, 0, -1, -1, 1, 1];
       const dcs = [0, 0, -1, 1, -1, 1, -1, 1];
 
       let found = false;
       let iter = 0;
-      while (openIdx.length > 0 && iter < 1200) {
+      while (open.size > 0 && iter < 1200) {
         iter++;
-        let bestPos = 0;
-        for (let i = 1; i < openF.length; i++) {
-          if (openF[i] < openF[bestPos]) bestPos = i;
-        }
-        const cur = openIdx[bestPos];
-        openIdx.splice(bestPos, 1);
-        openF.splice(bestPos, 1);
+        const cur = open.pop()!;
         if (cur === goalIdx) {
           found = true;
           break;
@@ -4370,8 +4396,7 @@ export class GocarWorld {
             gScore[nIdx] = tentG;
             parent[nIdx] = cur;
             const hCost = Math.hypot(goalU - nu, goalV - nv);
-            openIdx.push(nIdx);
-            openF.push(tentG + hCost);
+            open.push(nIdx, tentG + hCost);
           }
         }
       }

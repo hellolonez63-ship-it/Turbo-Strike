@@ -1739,6 +1739,27 @@ export class ArenaEngine {
   ): Promise<{ root: THREE.Object3D; label: string }> {
     const buf = await downloadDriveFileBuffer(accessToken, picked.id);
 
+    // Converted GLBs normally contain their textures. Parse first so a complete
+    // model never waits for recursive folder/parent scans across the collection.
+    // Keep this scene for the repair path too: an incomplete GLB is parsed once.
+    let parsedGlb: GLTF | undefined;
+    if (picked.ext === 'glb') {
+      parsedGlb = await new GLTFLoader().parseAsync(buf, '');
+      const root = parsedGlb.scene || parsedGlb.scenes?.[0];
+      if (!root) throw new Error('No scene in GLB/GLTF');
+      let needsRepair = false;
+      root.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        if (mats.some((m) => {
+          const map = (m as THREE.MeshStandardMaterial).map;
+          return !map || !map.image;
+        })) needsRepair = true;
+      });
+      if (!needsRepair) return { root, label: `${picked.folderName}/${picked.name}` };
+    }
+
       // Deep-scan folder (and parent folder if needed) so nested textures/MTLs/bins are never missed
       let allImages: Array<{ id: string; name: string }> = [...(picked.folderImages ?? [])];
       let allBins: Array<{ id: string; name: string }> = [...(picked.folderBins ?? [])];
@@ -2021,9 +2042,7 @@ export class ArenaEngine {
             payload = JSON.stringify(gltfJson);
           }
 
-          const gltf = await new Promise<GLTF>((resolve, reject) => {
-            new GLTFLoader().parse(payload, '', resolve, reject);
-          });
+          const gltf = parsedGlb ?? await new GLTFLoader().parseAsync(payload, '');
           const root = gltf.scene || (gltf.scenes && gltf.scenes[0]);
           if (!root) throw new Error('No scene in GLB/GLTF');
 
