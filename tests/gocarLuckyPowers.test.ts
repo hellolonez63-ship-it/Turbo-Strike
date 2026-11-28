@@ -8,6 +8,7 @@ import {
   buildGocarCourseSpecs,
   createGocarChaosModifiers,
   updateGocarChaosModifiers,
+  scoreGocarAiBallTarget,
 } from '../src/game/gocar';
 
 test('GoCar now seeds fifteen extra lucky blocks per hole, clear of each other', () => {
@@ -32,18 +33,39 @@ test('GoCar now seeds fifteen extra lucky blocks per hole, clear of each other',
   }
 });
 
-test('260 tiered chaos powers are unique, selectable and mapped to live effect families', () => {
-  assert.equal(GOCAR_CHAOS_POWER_COUNT, 260);
-  assert.equal(GOCAR_CHAOS_POWERS.length, 260);
-  assert.equal(GOCAR_POWERS.length, 88 + 260);
+test('610 tiered chaos powers include 350 new powers, are unique and mapped to live effect families', () => {
+  assert.equal(GOCAR_CHAOS_POWER_COUNT, 610);
+  assert.equal(GOCAR_CHAOS_POWERS.length, 610);
+  assert.equal(GOCAR_POWERS.length, 88 + 610);
   assert.equal(new Set(GOCAR_POWERS.map((power) => power.id)).size, GOCAR_POWERS.length);
+  assert.equal(new Set(GOCAR_CHAOS_POWERS.map((power) => power.chaosFamily)).size, 61);
   assert.ok(GOCAR_CHAOS_POWERS.every((power) => power.chaosFamily && power.chaosTier && power.desc.includes('affects every racer')));
+  assert.equal(GOCAR_CHAOS_POWERS.at(-1)?.id, 'chaos_610');
 
   const modifiers = createGocarChaosModifiers();
-  updateGocarChaosModifiers(['chaos_003', 'chaos_009', 'chaos_011', 'chaos_260'], modifiers);
+  updateGocarChaosModifiers(['chaos_003', 'chaos_009', 'chaos_011', 'chaos_260', 'chaos_261', 'chaos_610'], modifiers);
   assert.equal(modifiers.reverse_steering, 0.9);
   assert.equal(modifiers.steering_jam, 0.1);
   assert.equal(modifiers.random_chaos, 1);
+  assert.equal(modifiers.car_brake_lock, 0.1);
+  assert.equal(modifiers.cup_surge, 1);
   updateGocarChaosModifiers([], modifiers);
   assert.equal(Object.values(modifiers).every((value) => value === 0), true);
+});
+
+test('GoCar AI target scoring favors reachable balls rolling toward the cup', () => {
+  const goodLine = scoreGocarAiBallTarget({
+    carDistance: 18, cupDistance: 46, ballSpeed: 24, cupAlignment: 0.96,
+    alreadySinking: false, clearLineToCup: true,
+  });
+  const runaway = scoreGocarAiBallTarget({
+    carDistance: 18, cupDistance: 46, ballSpeed: 24, cupAlignment: -0.9,
+    alreadySinking: false, clearLineToCup: true,
+  });
+  const blocked = scoreGocarAiBallTarget({
+    carDistance: 18, cupDistance: 46, ballSpeed: 8, cupAlignment: 0,
+    alreadySinking: false, clearLineToCup: false,
+  });
+  assert.ok(goodLine < runaway);
+  assert.ok(goodLine < blocked);
 });

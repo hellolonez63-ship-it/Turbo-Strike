@@ -390,7 +390,42 @@ export type GocarChaosFamily =
   | 'obstacle_rush'
   | 'windmill_chaos'
   | 'terrain_tilt'
-  | 'random_chaos';
+  | 'random_chaos'
+  | 'car_brake_lock'
+  | 'car_boost_surge'
+  | 'car_reverse_thrust'
+  | 'car_lane_snap'
+  | 'car_rubberband'
+  | 'car_traction_flip'
+  | 'car_speed_cap'
+  | 'car_speed_burst'
+  | 'car_brake_pulse'
+  | 'car_slalom'
+  | 'car_airborne'
+  | 'car_collision_aura'
+  | 'car_suction_field'
+  | 'car_collision_blast'
+  | 'ball_reverse_drive'
+  | 'ball_spiral'
+  | 'ball_orbit'
+  | 'ball_stasis'
+  | 'ball_timewarp'
+  | 'ball_slingshot'
+  | 'ball_homing'
+  | 'ball_lane_snap'
+  | 'ball_rain'
+  | 'ball_wobble'
+  | 'ball_gravity_flip'
+  | 'ball_speed_limit'
+  | 'ball_speed_burst'
+  | 'ball_spin'
+  | 'ball_sticky'
+  | 'ball_meteor'
+  | 'cup_sidewind'
+  | 'cup_swirl'
+  | 'cup_vacuum'
+  | 'cup_decoy'
+  | 'cup_surge';
 
 export interface GocarPowerInfo {
   id: GocarPowerId;
@@ -430,6 +465,7 @@ export interface GocarHudState {
   playerBallCount: number;
   playerBallsSunk: number;
   activeBallIndex: number;
+  activePowerCount: number;
   activePowers: GocarPowerInfo[];
   spectating: boolean;
   spectateTargetName: string | null;

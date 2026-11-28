@@ -941,7 +941,7 @@ export default function App() {
                       ?
                     </span>
                     <span className="text-[11px] font-extrabold tracking-wider text-amber-200 uppercase">
-                      POWERS ({hud.gocar.activePowers.length})
+                      POWERS ({hud.gocar.activePowerCount})
                     </span>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">

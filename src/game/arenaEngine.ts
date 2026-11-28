@@ -63,6 +63,7 @@ import {
   updateGocarChaosModifiers,
   GOCAR_LANE_HALF_W,
   GOCAR_POWERS,
+  scoreGocarAiBallTarget,
   GOCAR_PROCEDURAL_BALL_COUNT,
   GOCAR_PROFILES,
   GocarWorld,
@@ -7844,15 +7845,21 @@ export class ArenaEngine {
     const hasBlackIce = this.hasGocarPower('black_ice');
     const hasHeavyGrav = this.hasGocarPower('heavy_gravity');
     const hasMoon = this.hasGocarPower('moon_bounce');
-    const maxSinkSpeed = (23.0 - h.index * 0.34) * (hasTinyCup ? 0.85 : 1.0) * (1 + this.gocarChaosModifiers.cup_speed * 2.5);
+    const cupSpeedChaos = this.gocarChaosModifiers.cup_speed + this.gocarChaosModifiers.cup_surge * (0.7 + 0.6 * Math.sin(world.getSimTime() * 2.2 + gc.laneIdx));
+    const maxSinkSpeed = (23.0 - h.index * 0.34) * (hasTinyCup ? 0.85 : 1.0) * (1 + cupSpeedChaos * 2.5);
 
     // Choose best unsunk ball (prefer nearest unsunk ball that isn't already rolling accurately into the cup)
     let chosenIdx = gc.aiCachedTargetBallIdx;
     gc.aiPlanTimer -= simDt;
+    const cachedTarget = gc.balls[chosenIdx];
+    const cachedTargetDrift = cachedTarget
+      ? Math.hypot(cachedTarget.pos.x - cx - gc.aiCachedPredBallU, h.zStart - cachedTarget.pos.z - gc.aiCachedPredBallV)
+      : Infinity;
     const needReplan =
       gc.aiPlanTimer <= 0 ||
-      !gc.balls[chosenIdx] ||
-      gc.balls[chosenIdx].sunk;
+      !cachedTarget ||
+      cachedTarget.sunk ||
+      cachedTargetDrift > Math.max(7.5, cachedTarget ? Math.hypot(cachedTarget.vel.x, cachedTarget.vel.z) * 0.42 : 7.5);
 
     if (needReplan) {
       gc.aiPlanTimer = (this.gocarContestants.length >= 12 ? 0.22 : 0.12) * difficultyProfile(this.aiDifficulty).replan;
@@ -7875,7 +7882,15 @@ export class ArenaEngine {
         const alreadySinking =
           dCup < 40 && bSpd > 2.8 && bSpd <= maxSinkSpeed * 1.05 && align > 0.96;
         const dCar = Math.hypot(bU - carU, bV - carV);
-        const score = dCar + dCup * 0.35 + (alreadySinking ? 260 : 0);
+        const clearLineToCup = world.hasClearSegment(h, bU, bV, h.cupU, h.cupV, 1.4, true);
+        const score = scoreGocarAiBallTarget({
+          carDistance: dCar,
+          cupDistance: dCup,
+          ballSpeed: bSpd,
+          cupAlignment: align,
+          alreadySinking,
+          clearLineToCup,
+        });
         if (score < bestScore) {
           bestScore = score;
           bestIdx = bi;
@@ -7923,9 +7938,12 @@ export class ArenaEngine {
         shotPlan.targetU,
         shotPlan.targetV,
       );
-      const frictionMult = hasBlackIce ? 0.42 : hasHeavyGrav ? 1.6 : hasMoon ? 0.78 : 1.0;
+      const chaos = this.gocarChaosModifiers;
+      const frictionMult = (hasBlackIce ? 0.42 : hasHeavyGrav ? 1.6 : hasMoon ? 0.78 : 1.0)
+        + chaos.ball_drag * 7.5 + chaos.ball_sticky * 5.5 + chaos.ball_stasis * 1.4;
       const effectiveFric = pathAnalysis.effectiveFriction * frictionMult;
-      const gravScale = hasHeavyGrav ? 1.45 : hasMoon ? 0.58 : 1.0;
+      const gravScale = Math.max(0.12, (hasHeavyGrav ? 1.45 : hasMoon ? 0.58 : 1.0)
+        + chaos.ball_gravity * 1.45 - chaos.ball_gravity_flip * 1.8);
       const dY = pathAnalysis.endY - pathAnalysis.startY;
       const climbHeight = Math.max(dY, pathAnalysis.crestRise);
       const distCup = Math.hypot(h.cupU - ballU, h.cupV - ballV) || 0.001;
@@ -7968,6 +7986,14 @@ export class ArenaEngine {
         }
         targetCarSpd = THREE.MathUtils.clamp(desiredBallSpd / 1.66, 6.0, 54);
       }
+      const chaosShotSpeedScale = THREE.MathUtils.clamp(
+        1 + chaos.ball_drag * 0.55 + chaos.ball_sticky * 0.48 + chaos.ball_stasis * 0.24
+          - chaos.ball_turbo * 0.4 - chaos.ball_speed_burst * 0.35 - chaos.ball_homing * 0.28
+          + chaos.ball_speed_limit * 0.62 + chaos.cup_push * 0.3 + chaos.cup_decoy * 0.35
+          - chaos.cup_pull * 0.26 - chaos.cup_vacuum * 0.4,
+        0.18, 2.1,
+      );
+      targetCarSpd = THREE.MathUtils.clamp(targetCarSpd * chaosShotSpeedScale, 2.8, 62);
 
       const c2bU = predBallU - carU;
       const c2bV = predBallV - carV;
@@ -8235,10 +8261,12 @@ export class ArenaEngine {
     const windAccelX = (hasCrosswind
       ? Math.sin(simT * 1.15 + activeHole.index * 1.7) * 6.8 + Math.cos(simT * 0.52) * 2.2
       : 0) + Math.sin(simT * 1.7 + activeHole.index) * chaos.ball_sidewind * 42
-      + Math.sin(simT * 3.1 + activeHole.index * 2) * chaos.windmill_chaos * 34;
-    const gravity = (hasHeavyGrav ? 43.5 : hasMoon ? 17.4 : 30) + chaos.ball_gravity * 72;
-    const surfaceBounceMult = (hasMoon ? 1.55 : hasHeavyGrav ? 0.72 : 1.0) + chaos.ball_bounce * 1.6;
-    const frictionMult = (hasBlackIce ? 0.42 : hasHeavyGrav ? 1.6 : hasMoon ? 0.78 : 1.0) + chaos.ball_drag * 7.5;
+      + Math.sin(simT * 3.1 + activeHole.index * 2) * chaos.windmill_chaos * 34
+      + Math.sin(simT * 2.3 + activeHole.index) * chaos.cup_sidewind * 52;
+    const gravity = (hasHeavyGrav ? 43.5 : hasMoon ? 17.4 : 30)
+      + chaos.ball_gravity * 72 - chaos.ball_gravity_flip * 64;
+    const surfaceBounceMult = (hasMoon ? 1.55 : hasHeavyGrav ? 0.72 : 1.0) + chaos.ball_bounce * 1.6 + chaos.ball_meteor * 0.72;
+    const frictionMult = (hasBlackIce ? 0.42 : hasHeavyGrav ? 1.6 : hasMoon ? 0.78 : 1.0) + chaos.ball_drag * 7.5 + chaos.ball_sticky * 6;
     const obsRestitution = Math.min(0.98, (hasMoon ? 0.90 : 0.74) + chaos.obstacle_rush * 0.24);
     const repulseOn = hasRepulsor && world.isRepulsorShieldActive();
 
@@ -8355,11 +8383,14 @@ export class ArenaEngine {
       const input: CarInput = {
         ...rawInput,
         throttle: THREE.MathUtils.clamp(
-          rawInput.throttle * (1 - 2 * chaos.reverse_steering) + Math.sin(chaosPhase * 2.3) * chaos.throttle_surge * 1.35,
+          rawInput.throttle * (1 - 2 * Math.max(chaos.reverse_steering, chaos.car_reverse_thrust))
+            + Math.sin(chaosPhase * 2.3) * chaos.throttle_surge * 1.35
+            - chaos.car_brake_lock * 0.9,
           -1, 1,
         ),
         steer: THREE.MathUtils.clamp(
-          rawInput.steer * (1 - 2 * chaos.reverse_steering) + Math.sin(chaosPhase * 3.1) * chaos.steering_jam * 1.65,
+          rawInput.steer * (1 - 2 * Math.max(chaos.reverse_steering, chaos.car_traction_flip * (Math.sin(chaosPhase * 1.6) > 0 ? 1 : 0)))
+            + Math.sin(chaosPhase * 3.1) * (chaos.steering_jam * 1.65 + chaos.car_slalom * 1.4),
           -1, 1,
         ),
         boost: rawInput.boost && chaos.boost_drain < 0.45,
@@ -8368,10 +8399,46 @@ export class ArenaEngine {
       this.updateCar(car, input, simDt, simDt, true);
       car.boost = Math.min(100, car.boost + 14 * simDt);
       car.boost = Math.max(0, car.boost - chaos.boost_drain * 92 * simDt);
+      _fwd.set(0, 0, -1).applyQuaternion(car.quat).normalize();
       car.vel.x += Math.sin(chaosPhase * 1.4) * chaos.car_sidewind * 58 * simDt;
       car.vel.z += Math.cos(chaosPhase * 1.13) * chaos.car_sidewind * 28 * simDt;
       car.vel.x += Math.sign(car.pos.x - cx || 1) * chaos.terrain_tilt * 34 * simDt;
+      car.vel.x += Math.sin(chaosPhase * 2.1) * chaos.car_lane_snap * 92 * simDt;
+      car.vel.x += Math.sin(chaosPhase * 3.8) * chaos.car_slalom * 112 * simDt;
       car.vel.x *= Math.max(0.78, 1 - chaos.car_slip * 3.6 * simDt);
+      car.vel.multiplyScalar(Math.max(0, 1 - chaos.car_brake_lock * 2.8 * simDt));
+      car.vel.multiplyScalar(Math.max(0, 1 - chaos.car_brake_pulse * Math.max(0, Math.sin(chaosPhase * 2.5)) * 5.5 * simDt));
+      if (chaos.car_boost_surge > 0) {
+        car.vel.addScaledVector(_fwd, chaos.car_boost_surge * (24 + Math.max(0, Math.sin(chaosPhase * 3.4)) * 72) * simDt);
+      }
+      if (chaos.car_speed_burst > 0) {
+        car.vel.multiplyScalar(Math.exp(chaos.car_speed_burst * Math.max(0, Math.sin(chaosPhase * 2.8)) * 1.7 * simDt));
+      }
+      if (chaos.car_rubberband > 0) {
+        const behindCup = hole.zStart - car.pos.z < hole.cupV;
+        car.vel.addScaledVector(_fwd, (behindCup ? 1 : -1) * chaos.car_rubberband * 34 * simDt);
+      }
+      const carSpeedCap = Math.max(5, 60 * (1 - chaos.car_speed_cap * 0.86));
+      const carHorizontalSpeed = Math.hypot(car.vel.x, car.vel.z);
+      if (chaos.car_speed_cap > 0 && carHorizontalSpeed > carSpeedCap) {
+        car.vel.x *= carSpeedCap / carHorizontalSpeed;
+        car.vel.z *= carSpeedCap / carHorizontalSpeed;
+      }
+      if (chaos.car_suction_field > 0 || chaos.car_collision_aura > 0 || chaos.car_collision_blast > 0) {
+        for (const rival of this.gocarContestants) {
+          if (rival === gc || rival.holeIndex !== gc.holeIndex || rival.finished) continue;
+          const dx = rival.car.pos.x - car.pos.x;
+          const dz = rival.car.pos.z - car.pos.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist < 0.1 || dist > 42) continue;
+          const falloff = 1 - dist / 42;
+          const towardRival = chaos.car_suction_field * 74 * falloff;
+          const awayRival = chaos.car_collision_aura * 82 * falloff;
+          const blastPulse = chaos.car_collision_blast * Math.max(0, Math.sin(chaosPhase * 2.4)) * 130 * falloff;
+          car.vel.x += (dx / dist) * (towardRival - awayRival - blastPulse) * simDt;
+          car.vel.z += (dz / dist) * (towardRival - awayRival - blastPulse) * simDt;
+        }
+      }
       if (chaos.car_spin > 0) {
         _q0.setFromAxisAngle(_yAxis, Math.sin(chaosPhase) * chaos.car_spin * 3.2 * simDt);
         car.quat.premultiply(_q0).normalize();
@@ -8455,6 +8522,11 @@ export class ArenaEngine {
         car.grounded = false;
         car.groundNormal.set(0, 1, 0);
       }
+      if (car.grounded && chaos.car_airborne > 0 && Math.sin(chaosPhase * 1.7) > 1 - chaos.car_airborne * 1.6) {
+        car.vel.y = Math.max(car.vel.y, 17 + chaos.car_airborne * 38);
+        car.grounded = false;
+        car.groundNormal.set(0, 1, 0);
+      }
       if (chaos.random_chaos > 0) {
         car.vel.x += (Math.random() - 0.5) * chaos.random_chaos * 92 * simDt;
         car.vel.z += (Math.random() - 0.5) * chaos.random_chaos * 92 * simDt;
@@ -8482,8 +8554,9 @@ export class ArenaEngine {
         : hasMegaCup
           ? hole.cupRadius * 2.3
           : hole.cupRadius;
+      const cupSpeedChaos = chaos.cup_speed + chaos.cup_surge * (0.7 + 0.6 * Math.sin(simT * 2.2 + gc.laneIdx));
       const maxSinkSpeed =
-        (23.0 - hole.index * 0.34) * (hasTinyCup ? 0.85 : hasMegaCup ? 1.35 : 1.0) * (1 + chaos.cup_speed * 2.5);
+        (23.0 - hole.index * 0.34) * (hasTinyCup ? 0.85 : hasMegaCup ? 1.35 : 1.0) * (1 + cupSpeedChaos * 2.5);
       const lastShadowGroundY = this.gocarShadowYBuf;
       for (let bi = 0; bi < gc.balls.length; bi++) {
         lastShadowGroundY[bi] = gc.balls[bi].pos.y - GOCAR_BALL_R;
@@ -8541,6 +8614,61 @@ export class ArenaEngine {
                 b.vel.addScaledVector(_diff, (awayCar - towardCar) * sdt / carDist);
               }
             }
+            if (chaos.ball_spiral > 0) {
+              const speed = Math.hypot(b.vel.x, b.vel.z) || 1;
+              const velX = b.vel.x;
+              const velZ = b.vel.z;
+              b.vel.x += (-velZ / speed) * chaos.ball_spiral * 82 * sdt;
+              b.vel.z += (velX / speed) * chaos.ball_spiral * 82 * sdt;
+            }
+            if (chaos.ball_orbit > 0) {
+              _diff.set(b.pos.x - car.pos.x, 0, b.pos.z - car.pos.z);
+              const orbitDist = _diff.length();
+              if (orbitDist > 0.2 && orbitDist < 58) {
+                const orbit = chaos.ball_orbit * 92 * sdt / orbitDist;
+                b.vel.x += (-_diff.z - _diff.x * 0.12) * orbit;
+                b.vel.z += (_diff.x - _diff.z * 0.12) * orbit;
+              }
+            }
+            if (chaos.ball_stasis > 0 || chaos.ball_sticky > 0) {
+              b.vel.multiplyScalar(Math.exp(-(chaos.ball_stasis * 8 + chaos.ball_sticky * 4) * sdt));
+            }
+            if (chaos.ball_timewarp > 0) {
+              const timeScale = THREE.MathUtils.clamp(1 + Math.sin(simT * 4.1 + bi * 0.7) * chaos.ball_timewarp * 1.8, 0.12, 2.8);
+              b.vel.multiplyScalar(Math.exp((timeScale - 1) * sdt * 3.2));
+            }
+            if (chaos.ball_slingshot > 0 && Math.sin(simT * 2.5 + gc.laneIdx + bi) > 0.9 - chaos.ball_slingshot * 0.45) {
+              _v2.set(cupX - b.pos.x, 0, cupZ - b.pos.z).normalize();
+              b.vel.addScaledVector(_v2, chaos.ball_slingshot * 42 * sdt);
+            }
+            if (chaos.ball_homing > 0) {
+              const dx = cupX - b.pos.x;
+              const dz = cupZ - b.pos.z;
+              const dist = Math.hypot(dx, dz) || 1;
+              b.vel.x += dx / dist * chaos.ball_homing * 92 * sdt;
+              b.vel.z += dz / dist * chaos.ball_homing * 92 * sdt;
+            }
+            b.vel.x += Math.sign(b.pos.x - cx || 1) * chaos.ball_lane_snap * 74 * sdt;
+            b.vel.x += Math.sin(simT * 4.3 + gc.laneIdx + bi) * chaos.ball_wobble * 104 * sdt;
+            if (chaos.ball_rain > 0 && Math.sin(simT * 2.8 + gc.laneIdx * 2 + bi) > 0.97 - chaos.ball_rain * 0.35) {
+              b.vel.y += chaos.ball_rain * 58 * sdt;
+            }
+            if (chaos.ball_meteor > 0 && Math.sin(simT * 3.2 + gc.laneIdx + bi * 1.7) > 0.98 - chaos.ball_meteor * 0.25) {
+              b.vel.y += chaos.ball_meteor * 36;
+            }
+            if (chaos.ball_reverse_drive > 0 && Math.sin(simT * 2.1 + gc.laneIdx + bi) > 0.985 - chaos.ball_reverse_drive * 0.25) {
+              b.vel.multiplyScalar(-Math.max(0.15, chaos.ball_reverse_drive));
+            }
+            if (chaos.ball_spin > 0) {
+              b.angVel.y += chaos.ball_spin * 22 * sdt;
+              b.vel.x += Math.sin(simT * 2.4 + bi) * chaos.ball_spin * 25 * sdt;
+            }
+            if (chaos.ball_speed_burst > 0) {
+              b.vel.multiplyScalar(Math.exp(chaos.ball_speed_burst * 1.35 * sdt));
+            }
+            const ballSpeed = b.vel.length();
+            const ballSpeedCap = Math.max(2.5, 75 * (1 - chaos.ball_speed_limit * 0.94));
+            if (chaos.ball_speed_limit > 0 && ballSpeed > ballSpeedCap) b.vel.multiplyScalar(ballSpeedCap / ballSpeed);
             b.pos.addScaledVector(b.vel, sdt);
           } else if (hasCrosswind && Math.abs(windAccelX) > 4.6) {
             b.asleep = false;
@@ -8621,16 +8749,23 @@ export class ArenaEngine {
           const distCupXZ = Math.hypot(dxCup, dzCup);
           const horizSpd = Math.hypot(b.vel.x, b.vel.z);
 
-          if (distCupXZ > 0.4 && distCupXZ < 74 && chaos.cup_pull > 0) {
-            const pull = (18 + chaos.cup_pull * 125) * sdt / distCupXZ;
+          if (distCupXZ > 0.4 && distCupXZ < 88 && (chaos.cup_pull > 0 || chaos.cup_vacuum > 0 || chaos.ball_homing > 0)) {
+            const pullStrength = chaos.cup_pull * 125 + chaos.cup_vacuum * 215 + chaos.ball_homing * 92;
+            const pull = (18 + pullStrength) * sdt / distCupXZ;
             b.vel.x += dxCup * pull;
             b.vel.z += dzCup * pull;
             b.asleep = false;
           }
-          if (distCupXZ > 0.4 && distCupXZ < 54 && chaos.cup_push > 0) {
-            const shove = chaos.cup_push * 145 * sdt / distCupXZ;
+          if (distCupXZ > 0.4 && distCupXZ < 64 && (chaos.cup_push > 0 || chaos.cup_decoy > 0)) {
+            const shove = (chaos.cup_push * 145 + chaos.cup_decoy * 220) * sdt / distCupXZ;
             b.vel.x -= dxCup * shove;
             b.vel.z -= dzCup * shove;
+            b.asleep = false;
+          }
+          if (distCupXZ > 0.4 && distCupXZ < 46 && chaos.cup_swirl > 0) {
+            const swirl = chaos.cup_swirl * 112 * sdt / distCupXZ;
+            b.vel.x += -dzCup * swirl;
+            b.vel.z += dxCup * swirl;
             b.asleep = false;
           }
 
@@ -9166,6 +9301,7 @@ export class ArenaEngine {
           playerBallCount: pGc.balls.length,
           playerBallsSunk: pSunkCount,
           activeBallIndex: pGc.activeBallIdx,
+          activePowerCount: activePowers.length,
           activePowers: visiblePowers,
           spectating,
           spectateTargetName: spectating && focusGc ? focusGc.name : null,
