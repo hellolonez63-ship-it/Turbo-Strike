@@ -153,7 +153,7 @@ test('bowling match waits for every AI instead of ending when the human finishes
   Object.assign(e, {
     arenaMode: 'car_bowling', gameMode: '11p', phase: 'play', sportsPause: 0.01,
     bowlingGame: { complete: true }, bowlingRivals: Array.from({ length: 10 }, () => ({ game: { complete: false, total: 10 } })),
-    sportsWorld: { mode: 'car_bowling', stepPins() {} }, sound: { setBoost() {} },
+    sportsWorld: { mode: 'car_bowling', stepPins() {}, lane() { return { stepPins() {} }; }, lanes: [] }, sound: { setBoost() {} },
     updateBowlingRivals() {}, finishSportsMatch() { ended++; },
   });
   e.updateSportsSimulation(1 / 60); assert.equal(ended, 0);
