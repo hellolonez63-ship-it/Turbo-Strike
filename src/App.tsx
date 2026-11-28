@@ -483,6 +483,11 @@ export default function App() {
     };
   }, [scheduleResizeSync, toggleFullscreen]);
 
+  const handleMenuNavigate = (page: MenuPage) => {
+    if (page !== 'garage' && page !== 'shop') engineRef.current?.setShowroomPreviewModel(null);
+    setMenuPage(page);
+  };
+
   const handlePlay = () => {
     if (!hud.engineReady) return;
     setMatchResult(null);
@@ -1457,7 +1462,7 @@ export default function App() {
 
       {/* Main Menu / Match Over Overlay */}
       {menuOpen && (
-        <MainMenu page={menuPage} onNavigate={setMenuPage} category={modeCategory} onCategory={setModeCategory}
+        <MainMenu page={menuPage} onNavigate={handleMenuNavigate} category={modeCategory} onCategory={setModeCategory}
           onChoose={(mode) => { handleSelectArenaMode(mode); setMenuPage('setup'); }}
           arenas={ARENA_MODES} carName={CAR_CATALOG.find((c) => c.id === carModel)?.name ?? 'APEX GT'}
           playerName={driveUser?.displayName ?? 'ROOKIE DRIVER'} modeName={ARENA_MODES.find((m) => m.id === arenaMode)?.name ?? 'SOCCAR'}
@@ -1635,11 +1640,20 @@ export default function App() {
 
           </>}
           {menuPage === 'garage' && <GarageWorkshop
-            save={garageSave}
+            mode="garage" save={garageSave}
             onBuy={handleBuyGarageItem}
             onEquipBody={handleSelectCarModel}
             onEquipWheel={handleEquipWheel}
             onEquipExplosion={handleEquipExplosion}
+            onPreviewBody={(id) => engineRef.current?.setShowroomPreviewModel(id)}
+          />}
+          {menuPage === 'shop' && <GarageWorkshop
+            mode="shop" save={garageSave}
+            onBuy={handleBuyGarageItem}
+            onEquipBody={handleSelectCarModel}
+            onEquipWheel={handleEquipWheel}
+            onEquipExplosion={handleEquipExplosion}
+            onPreviewBody={(id) => engineRef.current?.setShowroomPreviewModel(id)}
           />}
           {menuPage === 'balls' && <>
             {/* Google Drive Public Folder / 30-Ball Picker */}

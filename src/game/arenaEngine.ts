@@ -310,6 +310,7 @@ export class ArenaEngine {
   private sportsFfaHits = 0;
   private sportsRivalGeneration = 0;
   private selectedCarModel: CarModelId = 'apex_gt';
+  private showroomPreviewCarModel: CarModelId | null = null;
   private selectedWheelStyle = 'wheel-01';
   private selectedExplosionStyle = 'goal-01';
   private ballMaxSpeed = BASE_BALL_MAX_SPEED;
@@ -770,10 +771,13 @@ export class ArenaEngine {
 
   setCarModel(modelId: CarModelId): void {
     this.selectedCarModel = modelId;
-    if (this.playerCar) {
-      this.playerCar.carModel = modelId;
-    }
+    this.showroomPreviewCarModel = null;
+    if (this.playerCar) this.playerCar.carModel = modelId;
     if (this.engineReady) this.rebuildHeroCarVisual();
+  }
+
+  setShowroomPreviewModel(modelId: CarModelId | null): void {
+    this.showroomPreviewCarModel = modelId;
   }
 
   setGarageCosmetics(wheelStyleId: string, explosionStyleId: string): void {
@@ -889,6 +893,7 @@ export class ArenaEngine {
       return;
     }
     this.sportsPlayerPaused = false;
+    this.showroomPreviewCarModel = null;
     this.ballRotationEpoch++; this.kickoffBallSeq++; this.clearPendingKickoffModel();
     this.matchRunning = false;
     this.phase = 'menu';
@@ -9388,8 +9393,9 @@ export class ArenaEngine {
       this.syncCarInstances();
     }
     if (this.phase === 'menu' || this.phase === 'over') {
-      this.menuShowroom ??= new MenuShowroom(this.selectedCarModel, this.scene.environment, this.selectedWheelStyle);
-      this.menuShowroom.update(this.selectedCarModel, this.camera.aspect, performance.now() / 1000, this.menuReducedMotion, this.selectedWheelStyle);
+      const showroomCarModel = this.showroomPreviewCarModel ?? this.selectedCarModel;
+      this.menuShowroom ??= new MenuShowroom(showroomCarModel, this.scene.environment, this.selectedWheelStyle);
+      this.menuShowroom.update(showroomCarModel, this.camera.aspect, performance.now() / 1000, this.menuReducedMotion, this.selectedWheelStyle);
       this.renderer.render(this.menuShowroom.scene, this.menuShowroom.camera);
     } else {
       this.renderer.render(this.scene, this.camera);
