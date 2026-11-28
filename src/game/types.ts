@@ -1,0 +1,382 @@
+import type * as THREE from 'three';
+
+export type TeamSize =
+  | '1v1'
+  | '1v1v1v1'
+  | '1v1v1v1v1'
+  | '1v1v1v1v1v1v1v1v1v1'
+  | '15p'
+  | '20p'
+  | '2v2'
+  | '3v3'
+  | '4v4'
+  | '5v5'
+  | '10v10'
+  | '20v20'
+  | '30v30'
+  | '40v40'
+  | '50v50'
+  | '100v100'
+  | '200v200'
+  | '300v300'
+  | '400v400'
+  | '500v500'
+  | '1000v1000'
+  | '1500v1500'
+  | '2000v2000'
+  | '5000v5000'
+  | '10000v10000'
+  | '20000v20000'
+  | '35000v35000';
+export type ArenaMode =
+  | 'normal'
+  | 'superfast'
+  | 'closing'
+  | 'giant'
+  | 'supergiant'
+  | 'tower'
+  | 'hoops'
+  | 'hoops_tower'
+  | 'superfast_hoops'
+  | 'quad_chaos'
+  | 'hyper_pinball'
+  | 'gocar';
+export type GamePhase = 'menu' | 'countdown' | 'play' | 'goal' | 'replay' | 'over';
+export type TeamId = 'blue' | 'orange';
+export type CarModelId =
+  | 'apex_gt'
+  | 'dominus_v8'
+  | 'octane_x'
+  | 'f1_nitro'
+  | 'cyber_wedge'
+  | 'drift_coupe'
+  | 'titan_6x6';
+
+export const BASE_BALL_R = 3.1;
+export const GOCAR_HOLES = 20;
+export const GOCAR_BALL_R = 2.15;
+export const DEFAULT_BALL_DRIVE_URL =
+  'https://drive.google.com/file/d/1bNPAigqaJk9IlYEkFFN9f4CUCC0V5cM6/view?usp=drive_link';
+export const MATCH_DURATION = 180;
+export const REPLAY_MAX_SEC = 4.8;
+export const BASE_BALL_MAX_SPEED = 115;
+export const SUPERFAST_STEP = 1000 / 2.2;
+export const TOWER_FLOORS = 50;
+export const TOWER_GOAL_H = 24;
+export const TOWER_GOAL_GAP = 6;
+export const TOWER_TIER_STEP = TOWER_GOAL_H + TOWER_GOAL_GAP;
+export const TOWER_BALL_MAX_SPEED = 900 / 2.2;
+export const HOOP_RIM_R = 9.5;
+export const HOOP_RIM_Y = 14.5;
+export const HOOP_WALL_INSET = 12;
+export const HOOP_TOWER_RIM_R = 11.5;
+export const HOOP_TOWER_BASE_Y = 16;
+export const HOOP_TOWER_WALL_INSET = 17;
+
+export interface ArenaDimensions {
+  HALF_W: number;
+  HALF_L: number;
+  HEIGHT: number;
+  CORNER_R: number;
+  RAMP_R: number;
+  GOAL_HALF_W: number;
+  GOAL_H: number;
+  GOAL_DEPTH: number;
+  BALL_R: number;
+}
+
+export interface CarInput {
+  throttle: number;
+  steer: number;
+  boost: boolean;
+  drift: boolean;
+  jump: boolean;
+}
+
+export type AiRole =
+  | 'keeper'
+  | 'sweeper'
+  | 'mid_left'
+  | 'mid_center'
+  | 'mid_right'
+  | 'wing_left'
+  | 'wing_right'
+  | 'finisher'
+  | 'striker';
+
+export interface CarState {
+  idx: number;
+  id: string;
+  name: string;
+  team: TeamId;
+  isPlayer: boolean;
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  quat: THREE.Quaternion;
+  boost: number;
+  grounded: boolean;
+  groundNormal: THREE.Vector3;
+  jumpsLeft: number;
+  airTime: number;
+  flipTimer: number;
+  flipAxis: THREE.Vector3;
+  boostTick: number;
+  hitCooldown: number;
+  isBoosting: boolean;
+  aiRole: AiRole;
+  aiSlotIndex: number;
+  aiRoleTotal: number;
+  aiChallengeBall: boolean;
+  aiInputReady: boolean;
+  lastInput: CarInput;
+  carModel: CarModelId;
+  wheelSpin: number;
+  steerVisual: number;
+  mesh?: THREE.Group;
+}
+
+export interface BallState {
+  radius: number;
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  angVel: THREE.Vector3;
+  lastTouchTeam: TeamId | null;
+  lastTouchName: string;
+  mesh: THREE.Group;
+  defaultMesh: THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial>;
+  defaultTextureBackup: THREE.CanvasTexture;
+  customModel: THREE.Group | null;
+  shadowRing: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+}
+
+export interface BoostPad {
+  pos: THREE.Vector3;
+  big: boolean;
+  amount: number;
+  cooldown: number;
+  maxCooldown: number;
+  orb: THREE.Mesh;
+  base: THREE.Mesh;
+}
+
+export interface ParticleItem {
+  mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  vel: THREE.Vector3;
+  life: number;
+  maxLife: number;
+  gravity: number;
+  shrink: boolean;
+  spin: number;
+}
+
+export interface ShockwaveItem {
+  mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  life: number;
+  maxLife: number;
+  maxScale: number;
+  type: 'sphere' | 'ring';
+}
+
+export interface BallReplayFrame {
+  t: number;
+  x: number;
+  y: number;
+  z: number;
+  qx: number;
+  qy: number;
+  qz: number;
+  qw: number;
+}
+
+export interface ReplaySoundEvent {
+  t: number;
+  kind: 'hit' | 'lucky' | 'jump' | 'pickup';
+  val: number;
+  flag?: boolean;
+}
+
+export interface ReplayFrame {
+  t: number;
+  cars?: Array<{
+    p: [number, number, number];
+    q: [number, number, number, number];
+    b: boolean;
+  }>;
+  packedCars?: Float32Array;
+  packedBoost?: Uint8Array;
+}
+
+export interface BannerState {
+  visible: boolean;
+  title: string;
+  sub: string;
+  color: string;
+}
+
+export interface LuckyToastState {
+  visible: boolean;
+  label: string;
+  color: string;
+  border: string;
+  key: number;
+}
+
+export type GocarPowerId =
+  | 'crosswind'
+  | 'tiny_cup'
+  | 'cup_repulsor'
+  | 'black_ice'
+  | 'heavy_gravity'
+  | 'moon_bounce'
+  | 'green_guardian'
+  | 'quake_tremor'
+  | 'curve_spin'
+  | 'oil_slick'
+  | 'cup_vacuum'
+  | 'mega_cup'
+  | 'cup_funnel'
+  | 'wormhole_cup'
+  | 'super_nitro'
+  | 'sonic_boom'
+  | 'pinball_turbo'
+  | 'boulder_smash'
+  | 'zero_drag'
+  | 'afterburner'
+  | 'quantum_tunnel'
+  | 'infinite_boost'
+  | 'super_jump'
+  | 'monster_truck'
+  | 'sticky_tires'
+  | 'magnet_car'
+  | 'phantom_dash'
+  | 'turbo_draft'
+  | 'featherweight_car'
+  | 'water_freeze'
+  | 'trampoline_rough'
+  | 'golden_runway'
+  | 'velvet_green'
+  | 'sticky_turf'
+  | 'neon_rebound'
+  | 'zero_gravity'
+  | 'antigravity_zone'
+  | 'cyclone_lift'
+  | 'solar_plasma'
+  | 'lightning_bolt'
+  | 'cluster_strike'
+  | 'homing_glide'
+  | 'ghost_ball'
+  | 'billiards_split'
+  | 'auto_putt'
+  | 'stroke_refund'
+  | 'free_hits'
+  | 'lucky_clover'
+  | 'hazard_shield'
+  | 'gate_freeze'
+  | 'windmill_stall'
+  | 'bumper_storm'
+  | 'aim_tracer'
+  | 'gyro_lock'
+  | 'overdrive_kick'
+  | 'canyon_funnel'
+  | 'turbo_glide'
+  | 'magnet_cup'
+  | 'ice_traction'
+  | 'super_rollout'
+  | 'crater_shield'
+  | 'tailwind_boost'
+  | 'drift_spark'
+  | 'rebound_cannon'
+  | 'albatross_blessing'
+  | 'feather_touch'
+  | 'mega_bounce'
+  | 'speed_brake'
+  | 'phantom_cup'
+  | 'gold_rush'
+  | 'hydro_boost'
+  | 'micro_boulders'
+  | 'sonic_drift'
+  | 'gravity_well'
+  | 'hyper_jump'
+  | 'precision_line'
+  | 'kinetic_fuse'
+  | 'shield_pierce'
+  | 'fairway_magnet'
+  | 'prism_spark'
+  | 'wind_calm'
+  | 'spring_turf'
+  | 'rocket_ram'
+  | 'vortex_funnel'
+  | 'eagle_eye'
+  | 'championship_crown'
+  | 'quantum_anchor'
+  | 'hyperdrive_pulse';
+
+export interface GocarPowerInfo {
+  id: GocarPowerId;
+  name: string;
+  desc: string;
+  color: string;
+}
+
+export interface GocarPlayerHud {
+  laneIdx: number;
+  name: string;
+  color: string;
+  ballModelLabel: string;
+  hole: number;
+  strokes: number;
+  parDiff: number;
+  ballCount: number;
+  ballsSunk: number;
+  holeFinished: boolean;
+  finished: boolean;
+  isPlayer: boolean;
+}
+
+export interface GocarHudState {
+  hole: number;
+  totalHoles: number;
+  holeName: string;
+  courseName: string;
+  courseThemeColor: string;
+  par: number;
+  holeStrokes: number;
+  totalStrokes: number;
+  parDiff: number;
+  distanceToCup: number;
+  playerBallCount: number;
+  playerBallsSunk: number;
+  activeBallIndex: number;
+  activePowers: GocarPowerInfo[];
+  spectating: boolean;
+  spectateTargetName: string | null;
+  spectateTargetColor: string | null;
+  spectateTargetBallLabel: string | null;
+  spectateTargetHoleStrokes: number;
+  spectateTargetDistanceToCup: number;
+  spectateTargetBallCount: number;
+  spectateTargetBallsSunk: number;
+  holeFinishedCount: number;
+  totalContestants: number;
+  canSkipMajority: boolean;
+  standings: GocarPlayerHud[];
+}
+
+export interface HudSnapshot {
+  phase: GamePhase;
+  matchRunning: boolean;
+  scoreBlue: number;
+  scoreOrange: number;
+  timeLeft: number;
+  overtime: boolean;
+  boost: number;
+  carKph: number;
+  ballKph: number;
+  ballReadout: string;
+  ballCam: boolean;
+  replayInfo: string;
+  replayVisible: boolean;
+  engineReady: boolean;
+  webglError: string | null;
+  gocar?: GocarHudState | null;
+}

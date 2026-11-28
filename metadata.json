@@ -1,0 +1,8 @@
+{
+  "name": "Remix Remix TURBO STRIKE 3D — Rocket Arena",
+  "description": "Fast-paced 3D vehicular rocket soccer arena with spring-mass goal nets, instant replays, four arena modes, and custom 3D ball \u0026 font support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
