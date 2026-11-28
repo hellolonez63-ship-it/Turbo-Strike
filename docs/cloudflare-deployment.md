@@ -15,6 +15,10 @@ Keep the existing project/domain and production branch (`main`). Use:
 - Build output: `dist` (also declared in `wrangler.jsonc`).
 - Node: `.node-version` pins 24.12.0, satisfying the existing Firebase packages.
   Remove or update an older dashboard `NODE_VERSION` override if one is set.
+- Package manager: **npm**, declared in `package.json`. `package-lock.json` is
+  the only committed dependency lockfile. Do not restore `bun.lock`/`bun.lockb`: a
+  stale Bun lockfile makes Cloudflare select `bun install --frozen-lockfile` and
+  fail before the build.
 - `.npmrc` enables the legacy peer resolution already used by this project.
 
 The functions directory is **at the repository root**, not inside `dist`. Pages
@@ -93,9 +97,19 @@ selection, folder parsing, binary streaming and JSON 404s without Node
 compatibility flags. `cf:dev` serves the production frontend plus Functions on
 port 8788. Plain `npm run dev` remains the Express/Vite development alternative.
 
-Validation for this change: **138 unit tests passed**, TypeScript and Vite build
+Validation for this change: **139 unit tests passed**, TypeScript and Vite build
 passed, Pages Functions compiled, and the compiled workerd smoke passed. Local
 Pages HTTP checks also confirmed both invalid-ID routes, method validation,
 unknown `/api` JSON 404s and SPA fallback. Google responses in automated tests
 were mocked; the sandbox cannot reach Google. No production Cloudflare
 account/settings or live Drive availability has been verified from this session.
+
+### If retrying the failed v0.5.1 install
+
+The original failure was `bun install --frozen-lockfile`: a stale `bun.lock`
+was still present after adding Wrangler/Miniflare to `package.json`. The fix
+removes that obsolete lockfile and declares npm explicitly; no game or Drive
+logic changes are needed. Deploy the commit containing the fix, not just a retry
+of the old failed commit. If cached build settings still invoke Bun, clear the
+Cloudflare build/dependency cache and retry the new commit; remove any explicit
+Bun install override. The normal install log should now show npm, not Bun.
