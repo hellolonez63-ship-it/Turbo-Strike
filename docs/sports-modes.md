@@ -1,76 +1,110 @@
-# Car Bowling and Volleycar — v0.2.0
+# Car Bowling and Volleycar — v0.3.0
 
-Select either mode in **Arena Mode**, then press **Play**. These modes have fixed
-formats: solo bowling and 1v1 Volleycar against the SKYLINE AI. Team-size controls
-are disabled while either is selected; choosing a GoCar format explicitly leaves
-the sports mode. Existing soccer, hoops, pinball, and GoCar modes remain available.
+Select either mode in **Arena Mode**, choose **Sports Format**, then press **Play**.
+Both default to **11-player free-for-all: you + 10 AI rivals**, with individual
+scores and a shared live leaderboard. These are local AI matches, not online
+multiplayer. Solo bowling and the original 1v1 Volleycar are still selectable.
+The soccer team-size buttons remain disabled in sports; use Sports Format instead.
+Leaving sports restores a valid format for soccer/GoCar.
 
 ## Drive 3D balls
 
-Both sports use the existing engine ball object, not a separate hard-coded sphere
-or image. A selected Drive GLB/GLTF/OBJ keeps its normalized 3D visual while the
-normal spherical collision radius remains stable. Changing arena modes or
-resetting a rack/rally does not dispose or replace that imported model.
-
+Both sports retain the existing engine ball object and imported GLB/GLTF/OBJ
+visual, with a stable spherical collision radius. Rack/rally resets preserve it.
 The existing inventory-selection callback requests another Drive model after a
-bowling roll or a non-final volley point, just as other arena modes rotate after
-goals. Downloads are asynchronous; the current model remains playable while the
-next model loads. Existing public-folder configuration, optional authenticated
-access, download cache, and Netlify limits still apply. With no working Drive
-inventory, the default ball is a playable fallback; a new mode cannot bypass
-Google permissions, missing backend routes, or upstream outages.
+human bowling roll or non-final volley point. Downloads never block play.
+
+In 11-player bowling, each AI has its own physical ball. When an existing Drive
+pool/inventory is available, rivals asynchronously obtain normalized 3D model
+instances from the shared download/template cache and rotate after their own
+rolls. Clones share template resources rather than downloading/decoding a model
+for each lane. Late downloads are guarded against resets and mode switches.
+Procedural pooled balls remain playable while loading or when Drive is unavailable.
+
+Existing public-folder configuration, optional authenticated access, download
+cache, and Netlify limits still apply. This does not bypass permissions, missing
+backend routes, or upstream outages, and does not bundle the Drive collection.
 
 ## Car Bowling
 
-- Dedicated wood lane, gutters, aiming arrows, foul line, spectator tiers, and a
-  triangular ten-pin rack with lightweight moving/tipping pin impulses.
-- **WASD** steers/drives; **J** boosts the car into the ball. Deliveries stay low
-  instead of using soccer's lofted bumper shots. **K** still jumps if desired.
-- Cars stop before the orange foul line so they cannot drive through the pins.
-- Pins can knock down other pins. Fallen pins are removed before the next roll;
-  remaining pins stay up until the frame ends. Once a ball enters a gutter it
-  cannot score by rebounding into the rack.
-- Ten frames, two attempts per open frame, automatic rack resets for strikes,
-  spare/strike bonuses, and earned tenth-frame fill balls. Maximum score: **300**.
-- The scorecard shows each frame's points; a dot means unresolved bonuses or an
-  unfinished frame. The total is confirmed points, not a misleading raw pin sum.
-- A delivery ends after settling/passing the rack, clearing all available pins,
-  guttering, or a 13-second moving-ball safety timeout. An unplayed attempt times
-  out at 30 seconds, so a ball stranded behind the car cannot lock the game.
-- Menu/results show the final solo score rather than a blue/orange soccer result.
+### 11-player championship
+
+- Eleven separate wood lanes, eleven balls, and **110 pins**. You use the center
+  lane; ten rivals bowl physical deliveries on independent racks. Their scores
+  come from actual pin contacts, not random score generation.
+- Every contestant plays ten frames. Each owns its gutter state, roll timer,
+  pin rack, strike/spare bonuses, and tenth-frame fill balls.
+- Standings show confirmed points plus each player's current frame/roll.
+  Unresolved strike/spare bonuses are not guessed. Ties share first place.
+- The match waits for **all eleven** scorecards to finish. If you finish first,
+  rivals continue; final results show all eleven contestants, not team totals.
+- Rival cars cannot enter another lane, and player resets do not reset AI racks.
+  Common countdowns pause deliveries; rivals otherwise continue during your
+  roll celebrations and while waiting for your completed scorecard.
+
+### Shared bowling rules (also used by Solo Bowling)
+
+- **WASD** aims/drives; **J** boosts into the ball. Deliveries stay low rather than
+  receiving soccer's lofted bumper shots. **K** still jumps if desired.
+- Cars stop before the orange foul line and cannot drive through the pins.
+- Pins knock other pins down. Fallen pins clear before the next roll; standing
+  pins remain until the frame ends. Gutter balls cannot rebound into a score.
+- Standard ten-frame scoring, spare/strike bonuses, earned tenth-frame fill balls;
+  maximum **300**. The scorecard's dots indicate unresolved/unfinished frames.
+- A roll ends on settling, passing the rack, clearing all pins, guttering, or a
+  13-second moving-ball timeout. An unplayed attempt times out at 30 seconds.
 
 ## Volleycar
 
-- Split blue/orange court, batched mesh net, center barrier, court lines, and
-  spectator tiers. Blue (you) defends +Z; orange (AI) defends -Z.
-- First to **11**, **win by two**. Floor contact loses that side the rally; there
-  is no match timer deciding the winner. A winner keeps service.
-- Serves launch automatically after a countdown. **K** jumps/double jumps; **J**
-  provides unlimited boost. Solid car-ball contacts get a controlled upward and
-  forward assist, making genuine jump returns and spikes practical.
-- Cars stay on their own half, even when airborne. Low shots bounce off the net;
-  high shots cross. Swept net checks guard against fast-shot tunneling.
-- Arcade rules: wall rebounds are live and there is no three-touch limit. A
-  45-second rally safety clock awards a point against the last-touch team to
-  prevent a stalled rally. This is not strict regulation volleyball.
-- The AI predicts landings with drag, brakes before overshooting, and jumps to
-  return descending balls. It uses the same physical ball contacts as the player.
-- Points get a short celebration and fresh countdown instead of a soccer-goal
-  explosion/replay. Menu/restart buttons are included in the compact scoreboard.
+### 11-player free-for-all
+
+- Eleven colored sectors around a neutral central hub, with radial nets and a
+  net around the hub. You defend **cyan sector 1**. Cars stay in their own sector,
+  including while airborne; the shared ball can cross nets when high enough.
+- The **last player to touch the ball earns +1** when it lands in another
+  contestant's sector. Landing in your own sector or the neutral hub, hitting
+  out of bounds, or exhausting the 45-second rally clock is your fault:
+  **−1 point, minimum zero**. Faults never reward their author.
+- First individual to **11 points, win by two over second place**. Opponents'
+  points are never pooled into an orange team. A scorer serves next; after a
+  fault, service passes to the next contestant.
+- Serves launch automatically after the countdown. **WASD** steers; aim the car
+  toward a rival when returning. **K** jumps/double jumps; **J** supplies unlimited
+  boost. Contact assistance gives a playable airborne return toward that sector.
+- AI predicts landings with gravity/drag, steers/brakes, and physically jumps to
+  return balls. Varied short/deep placements and bounded rival driving speeds
+  avoid an endless sequence of automatic center-court returns.
+- Live standings identify all eleven sectors/players. Final results identify the
+  individual winner and every score, not a blue-vs-orange team result.
+
+### Original 1v1 format
+
+- Blue/orange rectangular court with a center net. You defend +Z; SKYLINE -Z.
+- First to 11, win by two. Ground contact loses that side the point; winner serves.
+- Cars stay on their own half even in the air. Low shots bounce off the swept net;
+  high shots cross. Wall rebounds remain live; there is no three-touch limit.
+- The 45-second rally safety clock awards a point against the last-touch side.
+
+Both formats are arcade variants, not strict regulation volleyball. **M** opens
+the menu and **R** restarts the entire match; both controls are in the scoreboard.
 
 ## Validation
 
-`npm test`, `npm run lint`, and `npm run build` must pass. Automated tests cover
-perfect/open/spare/mixed games, all fill-ball rack cases, invalid pin counts,
-scorecard symbols, pin chains/gutters, net crossings, side/foul-line constraints,
-deuce/single-point guards, model preservation, and resource disposal.
+`npm test`, `npm run lint`, and `npm run build` must pass. The 89 tests include:
+standard bowling/fill-ball scoring; independent 11-lane racks, gutters and moving
+pins; physical rival deliveries through ten frames; all eleven sector constraints;
+swept radial/hub nets; FFA scoring, faults, service, deuce and duplicate-point
+protection; waiting for all bowling contestants; format transitions; HUD rendering;
+shared-resource cleanup and late-model-download cancellation.
 
-A local headless Chromium smoke check also exercised actual GLB decoding using a
-mock Drive download, kept that imported model through both modes, simulated a
-complete 300-point bowling game and an AI-won 0–11 volley match, then returned to
-standard soccer. No browser runtime errors were observed. Simulation was advanced
-directly for these checks rather than measured in real time on software WebGL.
-Desktop screenshots were reviewed for court/lane visibility and HUD overlaps.
+A local headless Chromium smoke test used actual GLB decoding with mocked Drive
+responses. It checked eleven cars/lanes and ten imported rival ball models, ran a
+complete human 300-point bowling championship (AI scores 193–248), completed an
+11-player Volleycar match with a 12–10 top-two finish and contacts from all eleven
+cars, preserved the main imported model, and returned to standard two-car soccer
+with the sports world removed. No browser runtime errors were observed.
+Simulation was advanced directly, not benchmarked at real-time software-WebGL FPS.
 
-Live Google Drive/Netlify connectivity and human playtesting/balance are not
-verified by these mocked-network checks. Neither mode is online multiplayer.
+Live Google Drive/Netlify connectivity and human playtesting/balance are **not**
+verified by these mocked-network checks. Build warnings about existing large
+chunks remain nonfatal.

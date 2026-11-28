@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { VOLLEY_NET_HEIGHT } from './sportsRules';
+import { bowlingLaneX, sectorPosition, SPORTS_COLORS, SPORTS_FFA_COUNT, VOLLEY_INNER_RADIUS, VOLLEY_OUTER_RADIUS } from './sportsCompetition';
 
 export type SportsMode = 'car_bowling' | 'volleycar';
 export function isSportsMode(mode: string): mode is SportsMode {
@@ -22,13 +23,30 @@ export class SportsWorld {
   readonly halfL: number;
   readonly height = 62;
   readonly pins: Pin[] = [];
-  gutter = false;
+  readonly lanes: SportsWorld[] = [];
+  private ownGutter = false;
+  get gutter(): boolean { return this.lanes[0]?.gutter ?? this.ownGutter; }
+  set gutter(value: boolean) { if (this.lanes[0]) this.lanes[0].gutter = value; else this.ownGutter = value; }
+  lane(index: number): SportsWorld { return this.lanes[index] ?? this; }
   private disposed = false;
 
-  constructor(readonly mode: SportsMode) {
-    this.halfW = mode === 'car_bowling' ? 24 : 38;
-    this.halfL = mode === 'car_bowling' ? 78 : 62;
+  constructor(readonly mode: SportsMode, readonly playerCount = mode === 'car_bowling' ? 1 : 2, compact = false) {
+    if (playerCount !== 11 && playerCount !== (mode === 'car_bowling' ? 1 : 2)) throw new Error('Invalid sports format');
+    this.halfW = playerCount === 11 ? (mode === 'car_bowling' ? 304 : 84) : mode === 'car_bowling' ? 24 : 38;
+    this.halfL = mode === 'car_bowling' ? 78 : playerCount === 11 ? 84 : 62;
     this.group.name = mode;
+    if (playerCount === 11) {
+      if (mode === 'car_bowling') {
+        for (let i = 0; i < SPORTS_FFA_COUNT; i++) {
+          const lane = new SportsWorld(mode, 1, true);
+          lane.group.name = `bowling-lane-${i + 1}`;
+          lane.group.position.x = bowlingLaneX(i); lane.group.updateMatrix();
+          this.lanes.push(lane); this.group.add(lane.group);
+        }
+        this.pins.push(...this.lanes[0].pins);
+      } else this.buildVolleyFfa();
+      return;
+    }
     const wood = new THREE.MeshStandardMaterial({ color: 0xb77a42, roughness: 0.42, metalness: 0.12 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x0b132b, roughness: 0.68 });
     const white = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3, metalness: 0.12 });
@@ -49,7 +67,7 @@ export class SportsWorld {
       box(sign * this.halfW, 2.9, 0, 0.35, 0.22, this.halfL * 2, cyan);
       box(0, 1.4, sign * this.halfL, this.halfW * 2, 2.8, 1, dark);
       // Spectator tiers, outside the playable surface.
-      for (let tier = 0; tier < 3; tier++) {
+      for (let tier = 0; tier < (compact ? 0 : 3); tier++) {
         box(sign * (this.halfW + 6 + tier * 5), 1.5 + tier * 2.2, 0, 4.5, 2.8 + tier * 2, this.halfL * 1.8, dark);
         box(sign * (this.halfW + 6 + tier * 5), 3 + tier * 3.1, 0, 3.5, 0.2, this.halfL * 1.8, tier % 2 ? orange : cyan);
       }
@@ -122,9 +140,89 @@ export class SportsWorld {
     });
   }
 
+  private buildVolleyFfa(): void {
+    const inner = VOLLEY_INNER_RADIUS, outer = VOLLEY_OUTER_RADIUS;
+    const dark = new THREE.MeshStandardMaterial({ color: 0x101a30, roughness: 0.8 });
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(outer + 3, outer + 3, 1.2, 88), dark);
+    base.position.y = -0.8; this.group.add(base);
+    const neutral = new THREE.Mesh(new THREE.CircleGeometry(inner, 66), dark);
+    neutral.rotation.x = -Math.PI / 2; neutral.position.y = 0.01; this.group.add(neutral);
+    const wires: number[] = [];
+    const white = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+    for (let i = 0; i < SPORTS_FFA_COUNT; i++) {
+      const center = i * Math.PI * 2 / SPORTS_FFA_COUNT;
+      const width = Math.PI * 2 / SPORTS_FFA_COUNT;
+      const floor = new THREE.Mesh(
+        new THREE.RingGeometry(inner, outer, 10, 1, center - Math.PI / 2 - width / 2, width),
+        new THREE.MeshStandardMaterial({ color: SPORTS_COLORS[i], roughness: 0.82, side: THREE.DoubleSide }),
+      );
+      floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
+      this.group.add(floor);
+      const serviceLine = new THREE.Mesh(new THREE.RingGeometry(48, 48.28, 10, 1, center - Math.PI / 2 - width / 2, width), white);
+      serviceLine.rotation.x = -Math.PI / 2; serviceLine.position.y = 0.06; this.group.add(serviceLine);
+      const boundary = center + width / 2;
+      const sx = Math.sin(boundary), cz = Math.cos(boundary);
+      for (let r = inner; r <= outer; r += 2.8) wires.push(sx * r, 0, cz * r, sx * r, VOLLEY_NET_HEIGHT, cz * r);
+      for (let y = 0; y <= VOLLEY_NET_HEIGHT; y += 1.5) wires.push(sx * inner, y, cz * inner, sx * outer, y, cz * outer);
+      for (const r of [inner, outer]) {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, VOLLEY_NET_HEIGHT + 1, 6), white);
+        pole.position.set(sx * r, VOLLEY_NET_HEIGHT / 2, cz * r); this.group.add(pole);
+      }
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.3, outer - inner), white);
+      rail.position.set(sx * (inner + outer) / 2, VOLLEY_NET_HEIGHT, cz * (inner + outer) / 2);
+      rail.rotation.y = boundary; this.group.add(rail);
+      const marker = sectorPosition(i, outer - 1);
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(3, 4, 1), new THREE.MeshBasicMaterial({ color: SPORTS_COLORS[i] }));
+      lamp.position.set(marker.x, 2, marker.z); lamp.rotation.y = center; this.group.add(lamp);
+    }
+    // A neutral central hub is also netted, so low shots cannot shortcut through it.
+    for (let i = 0; i < 88; i++) {
+      const a = i * Math.PI * 2 / 88, b = (i + 1) * Math.PI * 2 / 88;
+      wires.push(Math.sin(a) * inner, 0, Math.cos(a) * inner, Math.sin(a) * inner, VOLLEY_NET_HEIGHT, Math.cos(a) * inner);
+      for (let y = 1.5; y <= VOLLEY_NET_HEIGHT; y += 1.5) wires.push(Math.sin(a) * inner, y, Math.cos(a) * inner, Math.sin(b) * inner, y, Math.cos(b) * inner);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(wires, 3));
+    this.group.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.55 })));
+    const top = new THREE.Mesh(new THREE.TorusGeometry(inner, 0.18, 6, 88), white);
+    top.rotation.x = Math.PI / 2; top.position.y = VOLLEY_NET_HEIGHT; this.group.add(top);
+    this.group.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false; });
+  }
+
+  collideVolleyFfaNet(prev: THREE.Vector3, pos: THREE.Vector3, vel: THREE.Vector3, radius: number): void {
+    const reach = radius + 0.25;
+    for (let i = 0; i < SPORTS_FFA_COUNT; i++) {
+      const angle = (i + 0.5) * Math.PI * 2 / SPORTS_FFA_COUNT;
+      const nx = Math.cos(angle), nz = -Math.sin(angle);
+      const a = prev.x * nx + prev.z * nz, b = pos.x * nx + pos.z * nz;
+      if (Math.abs(b) >= reach && Math.sign(a) === Math.sign(b)) continue;
+      const side = a >= 0 ? 1 : -1;
+      const t = THREE.MathUtils.clamp((side * reach - a) / (b - a || 1), 0, 1);
+      const x = prev.x + (pos.x - prev.x) * t, z = prev.z + (pos.z - prev.z) * t;
+      const along = x * Math.sin(angle) + z * Math.cos(angle);
+      if (along < VOLLEY_INNER_RADIUS - radius || along > VOLLEY_OUTER_RADIUS + radius || prev.y + (pos.y - prev.y) * t > VOLLEY_NET_HEIGHT + radius) continue;
+      const correction = side * reach - b;
+      pos.x += nx * correction; pos.z += nz * correction;
+      const speed = vel.x * nx + vel.z * nz;
+      if (speed * side < 0) { vel.x -= 1.55 * speed * nx; vel.z -= 1.55 * speed * nz; }
+    }
+    const before = Math.hypot(prev.x, prev.z), after = Math.hypot(pos.x, pos.z);
+    const side = before >= VOLLEY_INNER_RADIUS ? 1 : -1;
+    const face = VOLLEY_INNER_RADIUS + side * reach;
+    const crossed = side > 0 ? after < face : after > face;
+    const t = THREE.MathUtils.clamp((face - before) / (after - before || 1), 0, 1);
+    if (crossed && prev.y + (pos.y - prev.y) * t <= VOLLEY_NET_HEIGHT + radius) {
+      const nx = pos.x / (after || 1), nz = pos.z / (after || 1);
+      pos.x = nx * face; pos.z = nz * face;
+      const speed = vel.x * nx + vel.z * nz;
+      if (speed * side < 0) { vel.x -= 1.55 * speed * nx; vel.z -= 1.55 * speed * nz; }
+    }
+  }
+
   get knocked(): number { return this.pins.filter((p) => p.down && !p.removed).length; }
 
   resetRack(): void {
+    if (this.lanes.length) { this.lanes[0].resetRack(); return; }
     this.gutter = false;
     for (const p of this.pins) {
       p.down = p.removed = false; p.tip = 0;
@@ -134,6 +232,7 @@ export class SportsWorld {
   }
 
   clearFallen(): void {
+    if (this.lanes.length) { this.lanes[0].clearFallen(); return; }
     this.gutter = false;
     for (const p of this.pins) if (p.down) { p.removed = true; p.mesh.visible = false; }
   }
@@ -146,6 +245,7 @@ export class SportsWorld {
 
   /** Ball-pin impulse, called within the engine's swept ball substeps. */
   collidePins(pos: THREE.Vector3, vel: THREE.Vector3, radius: number): void {
+    if (this.lanes.length) { this.lanes[0].collidePins(pos, vel, radius); return; }
     if (Math.abs(pos.x) > 20) this.gutter = true;
     if (this.gutter || pos.y > radius + 6.5) return;
     for (const p of this.pins) {
@@ -162,6 +262,7 @@ export class SportsWorld {
   }
 
   stepPins(dt: number): void {
+    if (this.lanes.length) { this.lanes.forEach((lane) => lane.stepPins(dt)); return; }
     const steps = Math.max(1, Math.ceil(dt * 120));
     const sdt = dt / steps;
     for (let s = 0; s < steps; s++) for (const p of this.pins) {

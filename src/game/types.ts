@@ -2,6 +2,7 @@ import type * as THREE from 'three';
 
 export type TeamSize =
   | '1v1'
+  | '11p'
   | '1v1v1v1'
   | '1v1v1v1v1'
   | '1v1v1v1v1v1v1v1v1v1'
@@ -366,11 +367,25 @@ export interface GocarHudState {
   standings: GocarPlayerHud[];
 }
 
+export interface SportsStanding {
+  id: number;
+  name: string;
+  score: number;
+  progress: string;
+  finished: boolean;
+  isPlayer: boolean;
+  color: string;
+}
+
 export interface SportsHud {
   mode: 'car_bowling' | 'volleycar';
   status: string;
   instruction: string;
   serving: TeamId;
+  format?: '11-player-ffa';
+  standings?: SportsStanding[];
+  winnerIds?: number[];
+  servingName?: string;
   bowling?: {
     frame: number;
     roll: number;

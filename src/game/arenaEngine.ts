@@ -45,6 +45,7 @@ import {
   type ReplayFrame,
   type ReplaySoundEvent,
   type ShockwaveItem,
+  type SportsStanding,
   type TeamId,
   type TeamSize,
 } from './types';
@@ -76,6 +77,11 @@ import { HoopsNetSystem } from './hoopsNet';
 import { SoundEngine } from './sound';
 import { BowlingGame, VOLLEY_GRAVITY, VOLLEY_NET_HEIGHT, volleyGroundPoint, volleyWinner } from './sportsRules';
 import { SportsWorld, isSportsMode } from './sportsWorld';
+import {
+  BowlingRival, bowlingLaneX, constrainVolleySector, driveSportsTarget, scoreVolleyFfa,
+  sectorPosition, SPORTS_COLORS, SPORTS_FFA_COUNT, SPORTS_RIVALS, VOLLEY_INNER_RADIUS,
+  VOLLEY_OUTER_RADIUS, volleyFfaWinner, volleyLanding, volleySector,
+} from './sportsCompetition';
 import { fetchAssetBufferViaRelays, sniffBuffer, type AssetBufferKind } from './assetLoader';
 import {
   createMicroDetailMaps,
@@ -276,6 +282,13 @@ export class ArenaEngine {
   private sportsSettleTime = 0;
   private sportsLastKnocked = 0;
   private sportsLaunched = false;
+  private bowlingRivals: BowlingRival[] = [];
+  private sportsFfaScores = new Array<number>(SPORTS_FFA_COUNT).fill(0);
+  private sportsFfaServer = 0;
+  private sportsLastTouch = 0;
+  private sportsFfaRally = 0;
+  private sportsFfaHits = 0;
+  private sportsRivalGeneration = 0;
   private selectedCarModel: CarModelId = 'apex_gt';
   private ballMaxSpeed = BASE_BALL_MAX_SPEED;
 
@@ -555,7 +568,8 @@ export class ArenaEngine {
   }
 
   setTeamSize(mode: TeamSize): void {
-    if (isSportsMode(this.arenaMode)) mode = '1v1';
+    if (isSportsMode(this.arenaMode)) mode = mode === '11p' ? '11p' : '1v1';
+    else if (mode === '11p') mode = '1v1';
     this.gameMode = mode;
     const isGocarOnly =
       mode === '1v1v1v1' ||
@@ -569,7 +583,7 @@ export class ArenaEngine {
       this.gameMode = '1v1';
     }
     if (this.engineReady) {
-      if (this.isGocarMode()) {
+      if (this.isGocarMode() || isSportsMode(this.arenaMode)) {
         this.applyGoalDimensions(true);
       }
       if (this.phase === 'menu' || this.phase === 'over') {
@@ -582,7 +596,11 @@ export class ArenaEngine {
   }
 
   toggleTeamSize(): TeamSize {
-    if (isSportsMode(this.arenaMode)) return '1v1';
+    if (isSportsMode(this.arenaMode)) {
+      const next = this.gameMode === '11p' ? '1v1' : '11p';
+      this.setTeamSize(next);
+      return next;
+    }
     if (this.isGocarMode()) {
       const gocarOrder: TeamSize[] = ['1v1', '1v1v1v1', '1v1v1v1v1', '1v1v1v1v1v1v1v1v1v1', '15p', '20p'];
       const curIdx = gocarOrder.indexOf(this.gameMode);
@@ -620,8 +638,10 @@ export class ArenaEngine {
   }
 
   setArenaMode(mode: ArenaMode, resetIfPlaying = false): void {
+    const wasSports = isSportsMode(this.arenaMode);
     this.arenaMode = mode;
-    if (isSportsMode(mode)) this.gameMode = '1v1';
+    if (isSportsMode(mode) && !wasSports) this.gameMode = '11p';
+    else if (!isSportsMode(mode) && this.gameMode === '11p') this.gameMode = '1v1';
     if (mode === 'gocar') {
       if (
         this.gameMode !== '1v1' &&
@@ -741,6 +761,9 @@ export class ArenaEngine {
     if (!this.engineReady) return;
     if (isSportsMode(this.arenaMode)) {
       this.bowlingGame = new BowlingGame();
+      this.sportsFfaScores.fill(0);
+      this.sportsFfaServer = this.sportsLastTouch = this.sportsFfaRally = this.sportsFfaHits = 0;
+      if (this.isSportsFfa()) this.initializeBowlingRivals();
       this.sportsWorld?.resetRack();
       this.sportsNewRack = true;
       this.sportsServing = 'blue';
@@ -1149,6 +1172,7 @@ export class ArenaEngine {
     if (this.isGocarMode() && this.gocarContestants.length > 0) {
       void this.assignGocarDriveBalls();
     }
+    for (const rival of this.bowlingRivals ?? []) void this.assignBowlingRivalModel(rival);
   }
 
   private cloneNormalizedModelForGocar(
@@ -2565,14 +2589,15 @@ export class ArenaEngine {
   }
 
   private applyGoalDimensions(forceShellRebuild = false): void {
-    if (this.sportsWorld && this.sportsWorld.mode !== this.arenaMode) {
+    if (this.sportsWorld && (this.sportsWorld.mode !== this.arenaMode || this.sportsWorld.playerCount !== this.getSportsPlayerCount())) {
+      this.disposeBowlingRivals();
       this.sportsWorld.dispose();
       this.sportsWorld = null;
     }
     if (isSportsMode(this.arenaMode)) {
       this.disposeGocarWorld();
       if (!this.sportsWorld) {
-        this.sportsWorld = new SportsWorld(this.arenaMode);
+        this.sportsWorld = new SportsWorld(this.arenaMode, this.getSportsPlayerCount());
         this.scene.add(this.sportsWorld.group);
       }
       for (const group of [this.arenaShellGroup, this.goalStaticGroup, this.boostPadGroup]) {
@@ -3320,8 +3345,9 @@ export class ArenaEngine {
 
       for (let k = 0; k < mCount; k++) {
         const isBlue = this.cars[carIndices[k]].team === 'blue';
-        body.setColorAt(k, isBlue ? _blueBodyColor : _orangeBodyColor);
-        glow.setColorAt(k, isBlue ? _blueGlowColor : _orangeGlowColor);
+        const tint = this.isSportsFfa() ? new THREE.Color(SPORTS_COLORS[this.cars[carIndices[k]].idx]) : null;
+        body.setColorAt(k, tint ?? (isBlue ? _blueBodyColor : _orangeBodyColor));
+        glow.setColorAt(k, tint ?? (isBlue ? _blueGlowColor : _orangeGlowColor));
       }
       if (body.instanceColor) body.instanceColor.needsUpdate = true;
       if (glow.instanceColor) glow.instanceColor.needsUpdate = true;
@@ -3463,6 +3489,7 @@ export class ArenaEngine {
   }
 
   private setupRoster(stayMenu = false): void {
+    this.disposeBowlingRivals();
     this.cars = [];
     this.tacticsFrameCounter = 0;
     this.simFrameCounter = 0;
@@ -3471,9 +3498,11 @@ export class ArenaEngine {
       this.disposeGocarContestants();
       this.playerCar = this.createCar(0, 'p1', 'YOU', 'blue', true, this.selectedCarModel);
       this.cars.push(this.playerCar);
-      if (this.arenaMode === 'volleycar') {
-        this.cars.push(this.createCar(1, 'volley_ai', 'SKYLINE', 'orange', false, 'octane_x'));
+      const count = this.getSportsPlayerCount();
+      for (let i = 1; i < count; i++) {
+        this.cars.push(this.createCar(i, `sports_ai_${i}`, SPORTS_RIVALS[i], 'orange', false, CAR_CATALOG[i % CAR_CATALOG.length].id));
       }
+      this.initializeBowlingRivals();
       this.carReplayPool = [];
       this.rebuildCarInstances();
       this.resetKickoff(stayMenu);
@@ -3653,7 +3682,8 @@ export class ArenaEngine {
           vel[axis] *= -(axis === 'y' && this.arenaMode === 'car_bowling' ? 0.2 : restitution);
         }
       };
-      collide('x', -hw + radius, hw - radius);
+      const boundW = this.arenaMode === 'car_bowling' && this.isSportsFfa() ? 24 : hw;
+      collide('x', -boundW + radius, boundW - radius);
       collide('z', -hl + radius, hl - radius);
       collide('y', radius, h - radius);
       return { hitNormal: hit ? _hitNormalOut : null, hitSpeed };
@@ -5747,10 +5777,13 @@ export class ArenaEngine {
             if (this.arenaMode === 'volleycar' && !goalNow) {
               // Arcade volley assist: a solid bumper hit reliably lifts the ball
               // over the net, while steering still controls placement.
-              const attack = car.team === 'blue' ? -1 : 1;
-              this.ball.vel.y = Math.max(this.ball.vel.y, 23);
-              this.ball.vel.z = attack * Math.max(24, Math.min(40, Math.abs(this.ball.vel.z)));
-              this.ball.vel.x = THREE.MathUtils.clamp(this.ball.vel.x, -22, 22);
+              if (this.isSportsFfa()) this.launchFfaVolley(car.idx);
+              else {
+                const attack = car.team === 'blue' ? -1 : 1;
+                this.ball.vel.y = Math.max(this.ball.vel.y, 23);
+                this.ball.vel.z = attack * Math.max(24, Math.min(40, Math.abs(this.ball.vel.z)));
+                this.ball.vel.x = THREE.MathUtils.clamp(this.ball.vel.x, -22, 22);
+              }
             }
             if (!goalNow) {
               this.ball.lastTouchTeam = car.team;
@@ -6521,6 +6554,146 @@ export class ArenaEngine {
     this.emitHudSnapshot(true);
   }
 
+  private isSportsFfa(): boolean { return isSportsMode(this.arenaMode) && this.gameMode === '11p'; }
+
+  private getSportsPlayerCount(): number {
+    return this.isSportsFfa() ? SPORTS_FFA_COUNT : this.arenaMode === 'car_bowling' ? 1 : 2;
+  }
+
+  private disposeBowlingRivals(): void {
+    this.sportsRivalGeneration = (this.sportsRivalGeneration ?? 0) + 1;
+    for (const rival of this.bowlingRivals ?? []) {
+      rival.mesh.removeFromParent();
+      for (const child of [...rival.mesh.children]) {
+        rival.mesh.remove(child);
+        if (!this.gocarBallModels.release(child)) this.disposeObject3D(child);
+      }
+    }
+    this.bowlingRivals = [];
+  }
+
+  private initializeBowlingRivals(): void {
+    this.disposeBowlingRivals();
+    if (!this.isSportsFfa() || this.arenaMode !== 'car_bowling' || !this.sportsWorld) return;
+    const maxAniso = Math.min(4, this.renderer?.capabilities?.getMaxAnisotropy() ?? 4);
+    for (let i = 1; i < SPORTS_FFA_COUNT; i++) {
+      const rival = new BowlingRival(i, this.sportsWorld.lane(i), this.cars[i]);
+      rival.mesh.add(this.gocarBallModels.acquire(i, BASE_BALL_R, false, maxAniso));
+      this.scene.add(rival.mesh); this.bowlingRivals.push(rival);
+      void this.assignBowlingRivalModel(rival);
+    }
+  }
+
+  private async assignBowlingRivalModel(rival: BowlingRival): Promise<void> {
+    if (rival.loadingModel || rival.game.complete || (!this.gocarDrivePool.length && !this.gocarDriveInventory.length)) return;
+    const generation = this.sportsRivalGeneration, roll = rival.rollVersion;
+    const alive = () => !this.disposed && this.isSportsFfa() && this.arenaMode === 'car_bowling' &&
+      generation === this.sportsRivalGeneration && this.bowlingRivals.includes(rival);
+    if (!alive()) return;
+    rival.loadingModel = true;
+    try {
+      const picked = this.gocarDrivePool.length
+        ? this.gocarDrivePool[(rival.index + roll) % this.gocarDrivePool.length]
+        : await this.pickNextDriveBallCandidate(rival.modelId, new Set());
+      if (!picked || !alive()) return;
+      const template = await this.getOrBuildDriveTemplate(picked);
+      if (!alive() || roll !== rival.rollVersion) return;
+      const visual = template.root.clone(true);
+      // Cached templates are normalized to GoCar radius; retain shared resources
+      // but rescale this instance to the bowling sphere's stable collision radius.
+      const wrapper = new THREE.Group(); wrapper.userData.sharedTemplate = true;
+      wrapper.scale.setScalar(BASE_BALL_R / GOCAR_BALL_R); wrapper.add(visual);
+      for (const child of [...rival.mesh.children]) {
+        rival.mesh.remove(child);
+        if (!this.gocarBallModels.release(child)) this.disposeObject3D(child);
+      }
+      rival.mesh.add(wrapper); rival.modelId = picked.id; rival.modelLabel = template.label;
+    } catch { /* Keep the current model/fallback; never block a rival's delivery. */ }
+    finally {
+      rival.loadingModel = false;
+      // At most one pending request per rival, even when rapid rolls outrun downloads.
+      if (alive() && roll !== rival.rollVersion) void this.assignBowlingRivalModel(rival);
+    }
+  }
+
+  private updateBowlingRivals(dt: number): void {
+    for (const rival of this.bowlingRivals) {
+      const rolled = rival.step(dt, (car, input, delta) => {
+        this.updateCar(car, input, delta, delta, true);
+        const cx = bowlingLaneX(car.idx);
+        car.pos.x = THREE.MathUtils.clamp(car.pos.x, cx - 21, cx + 21);
+        car.pos.z = THREE.MathUtils.clamp(car.pos.z, -14, 73);
+        if (car.pos.z <= -14) car.vel.z = Math.max(0, car.vel.z);
+        if (car.pos.y <= 1.05) {
+          car.pos.y = 1.05; car.vel.y = Math.max(0, car.vel.y);
+          car.grounded = true; car.groundNormal.set(0, 1, 0);
+        }
+      });
+      if (rolled) void this.assignBowlingRivalModel(rival);
+    }
+  }
+
+  private getSportsStandings(): SportsStanding[] {
+    if (!this.isSportsFfa()) return [];
+    return Array.from({ length: SPORTS_FFA_COUNT }, (_, id) => {
+      const bowling = this.arenaMode === 'car_bowling' ? (id === 0 ? this.bowlingGame : this.bowlingRivals[id - 1]?.game) : null;
+      return {
+        id, name: SPORTS_RIVALS[id], isPlayer: id === 0,
+        color: `#${SPORTS_COLORS[id].toString(16).padStart(6, '0')}`,
+        score: bowling ? bowling.total : this.sportsFfaScores[id],
+        progress: bowling ? bowling.complete ? 'FINISHED' : `FRAME ${bowling.frame} · ROLL ${bowling.roll}` : `SECTOR ${id + 1}`,
+        finished: bowling?.complete ?? this.phase === 'over',
+      };
+    }).sort((a, b) => b.score - a.score || a.id - b.id);
+  }
+
+  private launchFfaVolley(index: number, serve = false): void {
+    const ball = this.ball;
+    let target: number;
+    if (index === 0 && !serve) {
+      _fwd.set(0, 0, -1).applyQuaternion(this.playerCar!.quat);
+      target = volleySector(ball.pos.x + _fwd.x * 160, ball.pos.z + _fwd.z * 160);
+    } else target = (index + 4 + this.sportsFfaRally % 4) % SPORTS_FFA_COUNT;
+    if (target === index) target = (index + 5) % SPORTS_FFA_COUNT;
+    // Mix short drops and deep placements; identical center shots would let
+    // stationary cars (including the player) return forever without defending.
+    this.sportsFfaHits++;
+    const radius = 31 + (index * 13 + this.sportsFfaHits * 17 + this.sportsFfaRally * 7) % 39;
+    const angle = target * Math.PI * 2 / SPORTS_FFA_COUNT + Math.sin(this.sportsFfaHits * 2.4 + index) * 0.13;
+    const point = { x: Math.sin(angle) * radius, z: Math.cos(angle) * radius };
+    const up = serve ? 23 : 21 + index % 3;
+    const flight = (up + Math.sqrt(up * up + 2 * VOLLEY_GRAVITY * Math.max(0, ball.pos.y - ball.radius))) / VOLLEY_GRAVITY * 0.96;
+    const travel = (1 - Math.exp(-0.07 * flight)) / 0.07;
+    ball.vel.set((point.x - ball.pos.x) / travel, up, (point.z - ball.pos.z) / travel);
+    this.sportsLastTouch = index;
+    this.sportsStatus = `${SPORTS_RIVALS[index]} ${serve ? 'SERVES' : 'RETURNS'} → SECTOR ${target + 1}`;
+  }
+
+  private getVolleyFfaAIInput(car: CarState): CarInput {
+    const landing = volleyLanding(this.ball.pos, this.ball.vel, this.ball.radius);
+    const incoming = volleySector(landing.x, landing.z) === car.idx && Math.hypot(landing.x, landing.z) >= VOLLEY_INNER_RADIUS;
+    const home = sectorPosition(car.idx, 52);
+    const r = Math.hypot(landing.x, landing.z) || 1;
+    const targetX = incoming ? landing.x + landing.x / r * 1.5 : home.x;
+    const targetZ = incoming ? landing.z + landing.z / r * 1.5 : home.z;
+    const close = Math.hypot(this.ball.pos.x - car.pos.x, this.ball.pos.z - car.pos.z) < 10;
+    return driveSportsTarget(car, targetX, targetZ, incoming && close && this.ball.pos.y < 9.5 && this.ball.vel.y < 0, 8 + car.idx * 0.7);
+  }
+
+  private awardVolleyFfaPoint(defender: number | null, reason = 'FLOOR CONTACT'): void {
+    if (this.sportsPause > 0 || this.phase !== 'play') return;
+    const result = scoreVolleyFfa(this.sportsFfaScores, this.sportsLastTouch, defender);
+    this.sportsFfaServer = result.server; this.sportsFfaRally++;
+    this.scoreBlue = this.sportsFfaScores[0]; this.scoreOrange = Math.max(...this.sportsFfaScores.slice(1));
+    const label = result.scorer === null ? `${SPORTS_RIVALS[this.sportsLastTouch]} FAULT` : `${SPORTS_RIVALS[result.scorer]} +1`;
+    this.sportsStatus = `${label} · ${reason}`;
+    this.ball.vel.set(0, 0, 0); this.sound.playBeep(true);
+    this.showBanner(label, result.scorer === null ? 'OWN SECTOR / NEUTRAL HUB · −1 POINT (MIN 0)' : `LANDED IN ${SPORTS_RIVALS[defender!]}’S SECTOR`, '#fbbf24', 1800);
+    if (volleyFfaWinner(this.sportsFfaScores) !== null) this.finishSportsMatch();
+    else { this.sportsPause = 2.2; this.callbacks.onGoalScored?.('blue'); }
+    this.emitHudSnapshot(true);
+  }
+
   private resetSportsRally(stayMenu: boolean): void {
     const world = this.sportsWorld;
     if (!world) return;
@@ -6543,6 +6716,11 @@ export class ArenaEngine {
       if (this.sportsNewRack) world.resetRack(); else world.clearFallen();
       this.ball.pos.set(0, BASE_BALL_R, 25);
       this.sportsStatus = 'LINE UP YOUR SHOT';
+    } else if (this.isSportsFfa()) {
+      const p = sectorPosition(this.sportsFfaServer, 42);
+      this.ball.pos.set(p.x, 15, p.z);
+      this.sportsLastTouch = this.sportsFfaServer;
+      this.sportsStatus = `${SPORTS_RIVALS[this.sportsFfaServer]} SERVES · 11-PLAYER FREE-FOR-ALL`;
     } else {
       const side = this.sportsServing === 'blue' ? 1 : -1;
       this.ball.pos.set(0, 15, side * 18);
@@ -6550,12 +6728,18 @@ export class ArenaEngine {
     }
     this.sportsLastKnocked = world.knocked;
     for (const c of this.cars) {
+      if (this.isSportsFfa() && world.mode === 'car_bowling' && c.idx > 0) continue;
       const side = c.team === 'blue' ? 1 : -1;
       c.pos.set(0, 1.05, world.mode === 'car_bowling' ? 43 : side * 35);
       c.vel.set(0, 0, 0); c.quat.setFromAxisAngle(_yAxis, side > 0 ? 0 : Math.PI);
       c.boost = 100; c.grounded = true; c.groundNormal.set(0, 1, 0);
       c.jumpsLeft = 2; c.flipTimer = c.hitCooldown = 0; c.isBoosting = false;
       c.airTime = 0; c.wheelSpin = c.steerVisual = 0;
+      if (this.isSportsFfa() && world.mode === 'volleycar') {
+        const p = sectorPosition(c.idx, 52);
+        c.pos.set(p.x, 1.05, p.z);
+        c.quat.setFromAxisAngle(_yAxis, c.idx * Math.PI * 2 / SPORTS_FFA_COUNT);
+      }
       c.lastInput = { ...IDLE_CAR_INPUT };
     }
     this.ball.mesh.position.copy(this.ball.pos);
@@ -6569,6 +6753,14 @@ export class ArenaEngine {
   }
 
   private constrainSportsCar(car: CarState): void {
+    if (this.isSportsFfa() && this.arenaMode === 'volleycar') {
+      constrainVolleySector(car.pos, car.vel, car.idx);
+      return;
+    }
+    if (this.isSportsFfa() && this.arenaMode === 'car_bowling') {
+      const cx = bowlingLaneX(car.idx);
+      car.pos.x = THREE.MathUtils.clamp(car.pos.x, cx - 21, cx + 21);
+    }
     const limit = this.arenaMode === 'car_bowling' ? -14 : (car.team === 'blue' ? 3 : -3);
     if (this.arenaMode === 'car_bowling' || car.team === 'blue') {
       if (car.pos.z < limit) { car.pos.z = limit; car.vel.z = Math.max(0, car.vel.z); }
@@ -6606,6 +6798,10 @@ export class ArenaEngine {
   }
 
   private finishSportsMatch(): void {
+    if (this.isSportsFfa()) {
+      this.scoreBlue = this.arenaMode === 'car_bowling' ? this.bowlingGame.total : this.sportsFfaScores[0];
+      this.scoreOrange = Math.max(0, ...this.getSportsStandings().filter((p) => !p.isPlayer).map((p) => p.score));
+    }
     this.phase = 'over'; this.matchRunning = false;
     this.sound.setBoost(false); this.hideBanner();
     this.emitHudSnapshot(true);
@@ -6638,6 +6834,16 @@ export class ArenaEngine {
       world.collidePins(b.pos, b.vel, b.radius);
       return false;
     }
+    if (this.isSportsFfa()) {
+      const radius = Math.hypot(b.pos.x, b.pos.z);
+      if (radius > VOLLEY_OUTER_RADIUS + 0.01 || b.pos.y <= b.radius && b.vel.y < 0) {
+        const defender = radius >= VOLLEY_INNER_RADIUS && radius <= VOLLEY_OUTER_RADIUS ? volleySector(b.pos.x, b.pos.z) : null;
+        this.awardVolleyFfaPoint(defender, radius > VOLLEY_OUTER_RADIUS ? 'OUT OF BOUNDS' : defender === null ? 'NEUTRAL HUB' : 'FLOOR CONTACT');
+        return true;
+      }
+      world.collideVolleyFfaNet(this.prevSubstepBallPos, b.pos, b.vel, b.radius);
+      return false;
+    }
     if (b.pos.y <= b.radius && b.vel.y < 0) {
       this.awardVolleyPoint(volleyGroundPoint(b.pos.z));
       return true;
@@ -6664,25 +6870,37 @@ export class ArenaEngine {
     const world = this.sportsWorld;
     if (!world) return;
     world.stepPins(dt);
+    if (this.isSportsFfa() && world.mode === 'car_bowling') {
+      this.updateBowlingRivals(dt);
+      this.scoreOrange = Math.max(0, ...this.bowlingRivals.map((r) => r.game.total));
+    }
     if (this.sportsPause > 0) {
       this.sound.setBoost(false);
       this.sportsPause -= dt;
       if (this.sportsPause <= 0) {
-        if (this.bowlingGame.complete && world.mode === 'car_bowling') this.finishSportsMatch();
-        else this.resetSportsRally(false);
+        if (this.bowlingGame.complete && world.mode === 'car_bowling') {
+          if (!this.isSportsFfa() || this.bowlingRivals.every((r) => r.game.complete)) this.finishSportsMatch();
+          else { this.sportsPause = 0; this.sportsStatus = 'YOUR TEN FRAMES ARE COMPLETE · WAITING FOR RIVALS'; }
+        } else this.resetSportsRally(false);
       }
+      return;
+    }
+    if (this.isSportsFfa() && world.mode === 'car_bowling' && this.bowlingGame.complete) {
+      if (this.bowlingRivals.every((r) => r.game.complete)) this.finishSportsMatch();
       return;
     }
     this.sportsIdleTime += dt;
     if (world.mode === 'volleycar' && !this.sportsLaunched) {
       this.sportsLaunched = true;
-      this.ball.vel.set(0, 12, this.sportsServing === 'blue' ? -18 : 18);
+      if (this.isSportsFfa()) this.launchFfaVolley(this.sportsFfaServer, true);
+      else this.ball.vel.set(0, 12, this.sportsServing === 'blue' ? -18 : 18);
       this.ball.lastTouchTeam = this.sportsServing;
     }
     this.playElapsed += dt; this.simFrameCounter++;
     this.rebuildCarSpatialGrid();
     for (const car of this.cars) {
-      const input = car.isPlayer ? this.getPlayerInput() : this.getVolleyAIInput(car);
+      if (this.isSportsFfa() && world.mode === 'car_bowling' && !car.isPlayer) continue;
+      const input = car.isPlayer ? this.getPlayerInput() : this.isSportsFfa() ? this.getVolleyFfaAIInput(car) : this.getVolleyAIInput(car);
       this.updateCar(car, input, dt);
       this.constrainSportsCar(car);
     }
@@ -6692,7 +6910,8 @@ export class ArenaEngine {
     if (world.mode !== 'car_bowling' || this.phase !== 'play') {
       if (world.mode === 'volleycar' && this.sportsIdleTime > 45 && this.sportsPause <= 0) {
         // Prevent endless roof/wall rallies: last-touch side loses the shot clock.
-        this.awardVolleyPoint(this.ball.lastTouchTeam === 'orange' ? 'blue' : 'orange', 'RALLY SHOT CLOCK');
+        if (this.isSportsFfa()) this.awardVolleyFfaPoint(null, 'RALLY SHOT CLOCK');
+        else this.awardVolleyPoint(this.ball.lastTouchTeam === 'orange' ? 'blue' : 'orange', 'RALLY SHOT CLOCK');
       }
       return;
     }
@@ -8546,9 +8765,15 @@ export class ArenaEngine {
       sports: isSportsMode(this.arenaMode) ? {
         mode: this.arenaMode,
         serving: this.sportsServing,
+        format: this.isSportsFfa() ? '11-player-ffa' : undefined,
+        standings: this.isSportsFfa() ? this.getSportsStandings() : undefined,
+        winnerIds: this.isSportsFfa() && this.phase === 'over'
+          ? this.getSportsStandings().filter((p, _, list) => p.score === list[0].score).map((p) => p.id) : undefined,
+        servingName: this.isSportsFfa() ? SPORTS_RIVALS[this.sportsFfaServer] : undefined,
         status: this.sportsStatus,
         instruction: this.arenaMode === 'car_bowling'
           ? 'WASD aim & drive · J boost to bowl · Cars stop at the orange foul line · R restart'
+          : this.isSportsFfa() ? 'DEFEND CYAN SECTOR 1 · Aim your car toward a rival · K jump · J boost · Other sector +1 / own sector or hub −1'
           : 'Land the ball on the other side · K jump / double jump · J unlimited boost · Stay on your half',
         bowling: this.arenaMode === 'car_bowling' ? {
           frame: this.bowlingGame.frame,
@@ -8557,7 +8782,7 @@ export class ArenaEngine {
           scores: this.bowlingGame.scores,
           total: this.bowlingGame.total,
           standing: this.sportsWorld?.pins.filter((p) => !p.down && !p.removed).length ?? 10,
-          secondsLeft: Math.max(0, Math.ceil(30 - this.sportsIdleTime)),
+          secondsLeft: this.bowlingGame.complete ? 0 : Math.max(0, Math.ceil(30 - this.sportsIdleTime)),
         } : undefined,
       } : null,
     });
@@ -10247,6 +10472,7 @@ export class ArenaEngine {
     this.resizeObserver = null;
 
     this.sound.dispose();
+    this.disposeBowlingRivals();
     this.sportsWorld?.dispose();
     this.sportsWorld = null;
     this.clearEffects();
