@@ -1,3 +1,4 @@
+import { difficultyProfile, type DifficultyProfile } from './difficulty';
 import * as THREE from 'three';
 import type { CarState, TeamId, TeamSize } from './types';
 import { BASE_BALL_R } from './types';
@@ -121,7 +122,7 @@ export class BaseballContestant {
     this.game.record(result); this.rollVersion++; this.vel.set(0, 0, 0);
     this.phase = this.game.complete ? 'done' : 'pause'; this.timer = 0; this.mesh.position.copy(this.pos); return true;
   }
-  step(dt: number, swing: boolean, ai = false): boolean {
+  step(dt: number, swing: boolean, ai = false, difficulty: Readonly<DifficultyProfile> = difficultyProfile('normal')): boolean {
     if (this.game.complete) return false;
     this.timer += dt; this.swingFlash = Math.max(0, this.swingFlash - dt);
     if (this.phase === 'ready') {
@@ -130,8 +131,8 @@ export class BaseballContestant {
     else if (this.phase === 'pitch') {
       this.pos.addScaledVector(this.vel, dt);
       if (ai) {
-        const timing = 43 + Math.sin(this.index * 4.1 + this.game.pitches * 2.3) * 8;
-        this.car.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.sin(this.index * 3.7 + this.game.pitches) * 0.38);
+        const timing = difficulty.baseballTiming + Math.sin(this.index * 4.1 + this.game.pitches * 2.3) * difficulty.baseballSpread;
+        this.car.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.sin(this.index * 3.7 + this.game.pitches) * difficulty.baseballAim);
         if (this.pos.z >= timing) this.swing();
       } else if (swing || this.car.vel.length() > 5 && this.car.pos.distanceTo(this.pos) < BASE_BALL_R + 2.8) this.swing();
       if (this.pos.z > 61 || this.timer > 5) return this.finish('STRIKE');

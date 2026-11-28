@@ -1,3 +1,4 @@
+import { difficultyProfile, difficultyAimError, parseDifficulty, tuneAiControls, type AiDifficulty } from './difficulty';
 import * as THREE from 'three';
 import { BaseballContestant, baseballFieldX, BASEBALL_PITCHES, isBatSport, opposite, TENNIS_FORMATS, TENNIS_NET_HEIGHT, TennisGame } from './batSports';
 import { BatSportsWorld } from './batSportsWorld';
@@ -582,6 +583,21 @@ export class ArenaEngine {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
+  }
+
+  private aiDifficulty: AiDifficulty = 'normal';
+  private difficultyInput: CarInput = { throttle: 0, steer: 0, jump: false, boost: false, drift: false };
+
+  getDifficulty(): AiDifficulty { return parseDifficulty(this.aiDifficulty); }
+
+  setDifficulty(value: AiDifficulty): void {
+    this.aiDifficulty = parseDifficulty(value);
+    const profile = difficultyProfile(this.aiDifficulty);
+    for (const rival of this.bowlingRivals ?? []) rival.difficulty = profile;
+    // Forget old controller/planner decisions; changing difficulty never resets scores or a match.
+    for (const car of this.cars ?? []) if (!car.isPlayer) car.aiInputReady = false;
+    for (const gc of this.gocarContestants ?? []) gc.aiPlanTimer = 0;
+    if (this.engineReady) this.emitHudSnapshot(true);
   }
 
   setTeamSize(mode: TeamSize): void {
@@ -4762,6 +4778,9 @@ export class ArenaEngine {
 
     // Use precomputed frame ball prediction (or compute locally if called standalone)
     _pred.copy(this.aiPredBall);
+    const difficulty = difficultyProfile(this.aiDifficulty);
+    _pred.x += difficultyAimError(difficulty, car.idx, this.playElapsed || 0);
+    _pred.z += difficultyAimError(difficulty, car.idx + 5, this.playElapsed || 0);
     const aiRole = car.aiRole;
     const aiSlotIndex = car.aiSlotIndex;
     const aiRoleTotal = car.aiRoleTotal;
@@ -5143,6 +5162,9 @@ export class ArenaEngine {
     posDt = dt,
     skipArenaCollision = false,
   ): void {
+    if (!car.isPlayer && this.getDifficulty() !== 'normal') {
+      input = tuneAiControls(input, difficultyProfile(this.aiDifficulty), car.idx, this.playElapsed || 0, this.difficultyInput);
+    }
     const infBoost = this.hasInfBoostMode();
     const superFlight = this.hasSuperFlightMode();
     const isPinball = this.isPinballMode();
@@ -6827,7 +6849,7 @@ export class ArenaEngine {
 
   private stepBaseballOpponents(dt: number): void {
     for (const p of this.baseballContestants) if (p.index) {
-      if (p.step(dt, false, true)) void this.assignBaseballModel(p);
+      if (p.step(dt, false, true, difficultyProfile(this.aiDifficulty))) void this.assignBaseballModel(p);
     }
   }
 
@@ -6866,9 +6888,9 @@ export class ArenaEngine {
         const side = car.team === 'blue' ? 1 : -1, slot = car.idx % perTeam;
         const receiving = car.idx === chaser && car.team !== this.tennisGame.lastHit;
         const waitForServe = this.tennisGame.serve && this.tennisGame.bounces === 0;
-        const x = receiving ? aimX : (slot % cols - (cols - 1) / 2) * (60 / cols);
+        const x = receiving ? aimX + difficultyAimError(difficultyProfile(this.aiDifficulty), car.idx, this.batSportsTime) : (slot % cols - (cols - 1) / 2) * (60 / cols);
         const z = receiving ? side * Math.min(67, aimZ + (waitForServe ? 14 : 2)) : side * (30 + Math.floor(slot / cols) * 16);
-        input = driveSportsTarget(car, x, z, receiving && !waitForServe && this.ball.pos.y < 11 && car.pos.distanceTo(this.ball.pos) < 13, 24);
+        input = driveSportsTarget(car, x, z, receiving && !waitForServe && this.ball.pos.y < 11 && car.pos.distanceTo(this.ball.pos) < 13, 24 * difficultyProfile(this.aiDifficulty).movement);
       }
       this.updateCar(car, input, dt);
       const side = car.team === 'blue' ? 1 : -1;
@@ -6903,7 +6925,7 @@ export class ArenaEngine {
     if (!this.isSportsFfa() || this.arenaMode !== 'car_bowling' || !this.sportsWorld) return;
     const maxAniso = Math.min(4, this.renderer?.capabilities?.getMaxAnisotropy() ?? 4);
     for (let i = 1; i < SPORTS_FFA_COUNT; i++) {
-      const rival = new BowlingRival(i, this.sportsWorld.lane(i), this.cars[i]);
+      const rival = new BowlingRival(i, this.sportsWorld.lane(i), this.cars[i], difficultyProfile(this.aiDifficulty));
       rival.mesh.add(this.gocarBallModels.acquire(i, BASE_BALL_R, false, maxAniso));
       this.scene.add(rival.mesh); this.bowlingRivals.push(rival);
       void this.assignBowlingRivalModel(rival);
@@ -7002,13 +7024,16 @@ export class ArenaEngine {
 
   private getVolleyFfaAIInput(car: CarState): CarInput {
     const landing = volleyLanding(this.ball.pos, this.ball.vel, this.ball.radius);
+    const difficulty = difficultyProfile(this.aiDifficulty);
+    landing.x += difficultyAimError(difficulty, car.idx, this.playElapsed || 0);
+    landing.z += difficultyAimError(difficulty, car.idx + 3, this.playElapsed || 0);
     const incoming = volleySector(landing.x, landing.z) === car.idx && Math.hypot(landing.x, landing.z) >= VOLLEY_INNER_RADIUS;
     const home = sectorPosition(car.idx, 52);
     const r = Math.hypot(landing.x, landing.z) || 1;
     const targetX = incoming ? landing.x + landing.x / r * 1.5 : home.x;
     const targetZ = incoming ? landing.z + landing.z / r * 1.5 : home.z;
     const close = Math.hypot(this.ball.pos.x - car.pos.x, this.ball.pos.z - car.pos.z) < 10;
-    return driveSportsTarget(car, targetX, targetZ, incoming && close && this.ball.pos.y < 9.5 && this.ball.vel.y < 0, 8 + car.idx * 0.7);
+    return driveSportsTarget(car, targetX, targetZ, incoming && close && this.ball.pos.y < 9.5 && this.ball.vel.y < 0, (8 + car.idx * 0.7) * difficulty.movement);
   }
 
   private awardVolleyFfaPoint(defender: number | null, reason = 'FLOOR CONTACT'): void {
@@ -7100,12 +7125,13 @@ export class ArenaEngine {
 
   private getVolleyAIInput(car: CarState): CarInput {
     const b = this.ball;
+    const difficulty = difficultyProfile(this.aiDifficulty);
     const side = car.team === 'blue' ? 1 : -1;
     const ownSide = b.pos.z * side > 0;
     const fallTime = Math.max(0, (b.vel.y + Math.sqrt(Math.max(0, b.vel.y ** 2 + 2 * VOLLEY_GRAVITY * Math.max(0, b.pos.y - b.radius)))) / VOLLEY_GRAVITY);
     const lead = (1 - Math.exp(-0.07 * Math.min(3.5, fallTime))) / 0.07;
     const incoming = ownSide || b.vel.z * side > 0;
-    const targetX = incoming ? THREE.MathUtils.clamp(b.pos.x + b.vel.x * lead, -31, 31) : b.pos.x * 0.5;
+    const targetX = incoming ? THREE.MathUtils.clamp(b.pos.x + b.vel.x * lead * difficulty.anticipation + difficultyAimError(difficulty, car.idx, this.playElapsed || 0), -31, 31) : b.pos.x * 0.5;
     const landingZ = THREE.MathUtils.clamp((b.pos.z + b.vel.z * lead) * side + 2, 7, 54);
     const targetZ = incoming ? side * landingZ : side * 28;
     _fwd.set(0, 0, -1).applyQuaternion(car.quat);
@@ -7117,7 +7143,7 @@ export class ArenaEngine {
     const close = Math.hypot(b.pos.x - car.pos.x, b.pos.z - car.pos.z) < 10;
     const reverse = Math.abs(angle) > Math.PI / 2;
     const steering = reverse ? -(angle - Math.sign(angle) * Math.PI) : angle;
-    const targetSpeed = Math.min(28, Math.max(0, distance - 0.8) * 2.4) * (reverse ? -1 : 1);
+    const targetSpeed = Math.min(28 * difficulty.movement, Math.max(0, distance - 0.8) * 2.4) * (reverse ? -1 : 1);
     const forwardSpeed = car.vel.dot(_fwd);
     return {
       throttle: THREE.MathUtils.clamp((targetSpeed - forwardSpeed) / 12, -1, 1),
@@ -7788,7 +7814,7 @@ export class ArenaEngine {
       gc.balls[chosenIdx].sunk;
 
     if (needReplan) {
-      gc.aiPlanTimer = this.gocarContestants.length >= 12 ? 0.22 : 0.12;
+      gc.aiPlanTimer = (this.gocarContestants.length >= 12 ? 0.22 : 0.12) * difficultyProfile(this.aiDifficulty).replan;
 
       let bestIdx = -1;
       let bestScore = Infinity;
@@ -7946,7 +7972,7 @@ export class ArenaEngine {
         aimV = route.aimV;
       }
 
-      gc.aiCachedAimU = aimU;
+      gc.aiCachedAimU = aimU + difficultyAimError(difficultyProfile(this.aiDifficulty), car.idx, this.playElapsed || 0) * 0.15;
       gc.aiCachedAimV = aimV;
       gc.aiCachedShotDirU = shotDirU;
       gc.aiCachedShotDirV = shotDirV;
@@ -8073,7 +8099,7 @@ export class ArenaEngine {
           (gc.aiCachedNeedLaunch || targetCarSpd > 38) &&
           c2bDist > brakeDistNeeded + 10 &&
           fwdDot > 0.9 &&
-          Math.random() < gc.skill;
+          Math.random() < Math.min(1, gc.skill * difficultyProfile(this.aiDifficulty).golfSkill);
       } else {
         throttle = THREE.MathUtils.clamp((targetCarSpd - carSpd) * 0.2 + 0.22, 0.12, 0.85);
       }
@@ -8092,7 +8118,7 @@ export class ArenaEngine {
         toAimLen > 18 &&
         c2bDist > brakeDistNeeded + 14 &&
         carSpd < 56 &&
-        Math.random() < gc.skill * 0.85;
+        Math.random() < Math.min(1, gc.skill * 0.85 * difficultyProfile(this.aiDifficulty).golfSkill);
     }
 
     const steer = fwdSpeed < -1.2 ? -rawSteer : rawSteer;
@@ -9025,6 +9051,7 @@ export class ArenaEngine {
       const focusBall = focusGc ? this.getGocarFocusBall(focusGc) : null;
       const ballKph = focusBall ? Math.round(focusBall.vel.length() * 2.2) : 0;
       this.callbacks.onHudUpdate({
+        difficulty: this.getDifficulty(),
         phase: this.phase,
         matchRunning: this.matchRunning,
         scoreBlue: this.scoreBlue,
@@ -9083,6 +9110,7 @@ export class ArenaEngine {
     }
 
     this.callbacks.onHudUpdate({
+      difficulty: this.getDifficulty(),
       phase: this.phase,
       matchRunning: this.matchRunning,
       scoreBlue: this.scoreBlue,
