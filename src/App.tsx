@@ -1,3 +1,5 @@
+import { DifficultySelector } from './components/DifficultySelector';
+import { DIFFICULTIES, DIFFICULTY_STORAGE_KEY, parseDifficulty, type AiDifficulty } from './game/difficulty';
 import { type User } from 'firebase/auth';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArenaMusicPlayer } from './components/ArenaMusicPlayer';
@@ -261,6 +263,17 @@ export default function App() {
     scoreOrange: number;
   } | null>(null);
 
+  const [difficulty, setDifficulty] = useState<AiDifficulty>(() => {
+    try { return parseDifficulty(localStorage.getItem(DIFFICULTY_STORAGE_KEY)); }
+    catch { return 'normal'; }
+  });
+  const difficultyRef = useRef(difficulty);
+  const handleDifficultyChange = (level: AiDifficulty) => {
+    difficultyRef.current = level;
+    setDifficulty(level);
+    engineRef.current?.setDifficulty(level);
+    try { localStorage.setItem(DIFFICULTY_STORAGE_KEY, level); } catch { /* Playable when storage is blocked. */ }
+  };
   const [teamSize, setTeamSize] = useState<TeamSize>('1v1');
   const [arenaMode, setArenaMode] = useState<ArenaMode>('normal');
   const [carModel, setCarModel] = useState<CarModelId>('apex_gt');
@@ -520,6 +533,7 @@ export default function App() {
       },
     );
     engineRef.current = engine;
+    engine.setDifficulty(difficultyRef.current);
 
     const onDragOver = (e: DragEvent) => e.preventDefault();
     const onDrop = (e: DragEvent) => {
@@ -896,6 +910,7 @@ export default function App() {
       {/* In-Game HUD */}
       {!menuOpen && (
         <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between px-6 py-4">
+          <div className="absolute right-4 bottom-44 rounded border border-violet-300/25 bg-slate-950/85 px-2 py-1 text-[10px] font-bold text-violet-200" aria-label="Current AI difficulty">AI: {DIFFICULTIES[hud.difficulty ?? difficulty].label.toUpperCase()}</div>
           {/* Scoreboard */}
           <div className={`flex items-start justify-center ${hud.sports || hud.batSports ? 'pt-14 md:pt-0' : ''}`}>
             {hud.batSports ? (
@@ -1762,6 +1777,8 @@ export default function App() {
                 })}
               </div>
             </div>
+
+            <DifficultySelector value={difficulty} onChange={handleDifficultyChange} />
 
             {/* Arena Mode */}
             <div>

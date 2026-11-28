@@ -420,6 +420,7 @@ export interface BatSportsHud {
 }
 
 export interface HudSnapshot {
+  difficulty?: import('./difficulty').AiDifficulty;
   phase: GamePhase;
   matchRunning: boolean;
   scoreBlue: number;

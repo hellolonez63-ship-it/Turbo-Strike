@@ -1,3 +1,4 @@
+import { difficultyProfile, type DifficultyProfile } from './difficulty';
 import * as THREE from 'three';
 import { BowlingGame, VOLLEY_GRAVITY } from './sportsRules';
 import type { CarInput, CarState } from './types';
@@ -95,7 +96,7 @@ export class BowlingRival {
   modelLabel = 'Procedural fallback';
   private localBall = new THREE.Vector3();
 
-  constructor(readonly index: number, readonly lane: SportsWorld, readonly car: CarState) {
+  constructor(readonly index: number, readonly lane: SportsWorld, readonly car: CarState, public difficulty: Readonly<DifficultyProfile> = difficultyProfile('normal')) {
     this.reset(true);
     this.pause = 1 + index * 0.19;
   }
@@ -104,7 +105,7 @@ export class BowlingRival {
     const cx = bowlingLaneX(this.index);
     this.pos.set(cx, BASE_BALL_R, 25); this.vel.set(0, 0, 0);
     this.car.pos.set(cx, 1.05, 43); this.car.vel.set(0, 0, 0);
-    const aim = Math.sin(this.index * 7.37 + this.game.frame * 3.71 + this.game.roll * 1.9) * 0.085;
+    const aim = Math.sin(this.index * 7.37 + this.game.frame * 3.71 + this.game.roll * 1.9) * this.difficulty.bowlingSpread;
     this.car.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), aim);
     this.car.grounded = true; this.car.groundNormal.set(0, 1, 0); this.car.boost = 100;
     this.car.jumpsLeft = 2; this.car.flipTimer = 0; this.car.isBoosting = false;
