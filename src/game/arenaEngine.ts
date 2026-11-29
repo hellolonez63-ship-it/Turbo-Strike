@@ -8028,6 +8028,8 @@ export class ArenaEngine {
 
   private notifyGoalScored(team: TeamId): void {
     this.queuePrivateBallModelRotation();
+    // Rotate the entire multiball set as the score is awarded, not at the next kickoff.
+    this.applyPendingPrivateBallModelRotation();
     this.callbacks.onGoalScored?.(team);
   }
 
