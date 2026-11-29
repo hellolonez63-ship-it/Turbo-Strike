@@ -4029,37 +4029,41 @@ export class ArenaEngine {
         return items;
       };
       const findUniquePlan = (preferFresh: boolean): Array<DrivePickedBall | null> | null => {
+        // A complete unique assignment is impossible when there are fewer models than balls.
+        // Bail out instead of exploring a factorial search tree for large multiball counts.
+        if (slots.length > pool.length) return null;
         const plan: Array<DrivePickedBall | null> = Array(slots.length).fill(null);
-        const used = new Set<string>();
-        const order = slots.map((_, i) => i).sort((a, b) => {
-          const count = (index: number) => pool.filter((model) =>
-            model.id !== slots[index].currentId && model.id !== slots[index].pendingId &&
-            (!preferFresh || (!occupied.has(model.id) && !this.privateBallModelCycleUsedIds.has(model.id))),
-          ).length;
-          return count(a) - count(b);
-        });
-        const visit = (depth: number): boolean => {
-          if (depth === order.length) return true;
-          const slotIndex = order[depth];
-          const slot = slots[slotIndex];
+        const candidatesBySlot = slots.map((slot) => {
           const candidates = shuffle(pool.filter((model) =>
-            model.id !== slot.currentId && model.id !== slot.pendingId && !used.has(model.id) &&
+            model.id !== slot.currentId && model.id !== slot.pendingId &&
             (!preferFresh || (!occupied.has(model.id) && !this.privateBallModelCycleUsedIds.has(model.id))),
           ));
           if (!preferFresh) candidates.sort((a, b) => {
             const score = (model: DrivePickedBall) => (this.privateBallModelCycleUsedIds.has(model.id) ? 2 : 0) + (occupied.has(model.id) ? 1 : 0);
             return score(a) - score(b);
           });
-          for (const candidate of candidates) {
-            used.add(candidate.id);
-            plan[slotIndex] = candidate;
-            if (visit(depth + 1)) return true;
-            used.delete(candidate.id);
-            plan[slotIndex] = null;
+          return candidates;
+        });
+        if (candidatesBySlot.some((candidates) => candidates.length === 0)) return null;
+        const modelToSlot = new Map<string, number>();
+        const order = slots.map((_, index) => index).sort((a, b) => candidatesBySlot[a].length - candidatesBySlot[b].length);
+        const assign = (slotIndex: number, visited: Set<string>): boolean => {
+          for (const candidate of candidatesBySlot[slotIndex]) {
+            if (visited.has(candidate.id)) continue;
+            visited.add(candidate.id);
+            const previousSlot = modelToSlot.get(candidate.id);
+            if (previousSlot === undefined || assign(previousSlot, visited)) {
+              modelToSlot.set(candidate.id, slotIndex);
+              plan[slotIndex] = candidate;
+              return true;
+            }
           }
           return false;
         };
-        return visit(0) ? plan : null;
+        for (const slotIndex of order) {
+          if (!assign(slotIndex, new Set())) return null;
+        }
+        return plan;
       };
       const plan = findUniquePlan(true) ?? findUniquePlan(false);
       if (plan) {
