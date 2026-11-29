@@ -5616,8 +5616,9 @@ export class ArenaEngine {
 
       const inSaveBox =
         Math.abs(_pred.z - ownZ) < 38 && Math.abs(_pred.x) < this.arena.GOAL_HALF_W + 18;
+      // Commit early to slow or rolling attacks too; waiting until 32 units let shots walk past the keeper.
       const shouldClear =
-        (inSaveBox && (ballMovingToOwnGoal || distToBall < 32)) ||
+        (inSaveBox && (ballMovingToOwnGoal || distToBall < 52)) ||
         (incomingX !== null && distBallToOwnGoal < 54 && Math.abs(car.pos.x - incomingX) < 18);
 
       if (shouldClear) {
@@ -5865,6 +5866,11 @@ export class ArenaEngine {
         ? THREE.MathUtils.clamp((desiredSpeed - forwardSpeed) / 12, -1, 1)
         : -1;
       out.steer = THREE.MathUtils.clamp(-dotR * 2.5, -1, 1);
+      // When the target is exactly behind, dotR is zero: force a clean reverse-turn
+      // instead of backing up in a straight line with no chance to face the play.
+      if (dotF < -0.45 && lenXZ > 10 && Math.abs(dotR) < 0.18) {
+        out.steer = car.idx % 2 ? -0.68 : 0.68;
+      }
       const canBoostForRunup = lenXZ > 22 && dotF > 0.78 && forwardSpeed < aiTopSpeed * 0.82;
       out.boost = (isTower || car.boost > 8) && dotF > 0.72 && (canBoostForRunup || wantAerial);
       out.drift = Math.abs(dotR) > 0.68 && car.vel.lengthSq() > 400;
