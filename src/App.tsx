@@ -100,6 +100,8 @@ function getArenaButtonLabel(mode: ArenaMode): string {
       return 'Arena: Quad Mutation';
     case 'hyper_pinball':
       return 'Arena: Supernova Pinball';
+    case 'pinch_challenge':
+      return 'Arena: Pinch Challenge';
     case 'car_bowling':
       return 'Arena: Car Bowling';
     case 'volleycar':
@@ -504,11 +506,12 @@ export default function App() {
     setMatchResult(null);
     setMenuOpen(false);
     setMusicPlayTrigger((prev) => prev + 1);
+    const pinchTraining = arenaMode === 'pinch_challenge';
     const privateSettings: PrivateMatchSettings = {
-      enabled: privateMatchEnabled,
+      enabled: privateMatchEnabled && !pinchTraining,
       mode: arenaMode,
-      ballCount: privateMatchEnabled ? privateBallCount : 1,
-      mutations: privateMatchEnabled ? privateMutations : [],
+      ballCount: privateMatchEnabled && !pinchTraining ? privateBallCount : 1,
+      mutations: privateMatchEnabled && !pinchTraining ? privateMutations : [],
     };
     engineRef.current?.setPrivateMatchSettings(privateSettings);
     engineRef.current?.startMatch();
@@ -535,7 +538,8 @@ export default function App() {
 
   const handleSelectArenaMode = (mode: ArenaMode) => {
     setArenaMode(mode);
-    if (mode === 'car_baseball') setTeamSize('11p');
+    if (mode === 'pinch_challenge') setTeamSize('1v1');
+    else if (mode === 'car_baseball') setTeamSize('11p');
     else if (mode === 'car_tennis') setTeamSize(TENNIS_FORMATS.includes(teamSize) ? teamSize : '1v1');
     else if (isSportsMode(mode)) setTeamSize(isSportsMode(arenaMode) ? (teamSize === '11p' ? '11p' : '1v1') : '11p');
     else if (teamSize === '11p') setTeamSize('1v1');
@@ -559,7 +563,8 @@ export default function App() {
     const next = engineRef.current?.cycleArenaMode();
     if (next) {
       setArenaMode(next);
-      if (next === 'car_baseball') setTeamSize('11p');
+      if (next === 'pinch_challenge') setTeamSize('1v1');
+      else if (next === 'car_baseball') setTeamSize('11p');
       else if (next === 'car_tennis') setTeamSize(TENNIS_FORMATS.includes(teamSize) ? teamSize : '1v1');
       else if (isSportsMode(next)) setTeamSize(isSportsMode(arenaMode) ? (teamSize === '11p' ? '11p' : '1v1') : '11p');
       else if (teamSize === '11p') setTeamSize('1v1');
@@ -580,6 +585,7 @@ export default function App() {
   };
 
   const handleToggleTeamMode = () => {
+    if (arenaMode === 'pinch_challenge') return;
     const next = engineRef.current?.toggleTeamSize();
     if (next) setTeamSize(next);
   };
@@ -927,6 +933,21 @@ export default function App() {
                   </div>
                 </div>
               </div>
+            ) : hud.pinch ? (
+              <div className="ts-match-scorecard flex items-center gap-5 overflow-hidden rounded-xl border border-amber-300/35 bg-[#0a0e1c]/90 px-5 py-2.5 shadow-2xl">
+                <div>
+                  <div className="text-[10px] font-bold tracking-widest text-amber-300 uppercase">{hud.pinch.active ? 'LIVE PINCH' : 'LAST PINCH'}</div>
+                  <div className="font-mono-num text-xl font-black text-white">{hud.pinch.active ? hud.pinch.currentDistance : hud.pinch.lastDistance} m</div>
+                </div>
+                <div className="border-l border-white/15 pl-5">
+                  <div className="text-[10px] font-bold tracking-widest text-cyan-300 uppercase">BEST DISTANCE</div>
+                  <div className="font-mono-num text-xl font-black text-cyan-100">{hud.pinch.bestDistance} m</div>
+                </div>
+                <div className="border-l border-white/15 pl-5">
+                  <div className="text-[10px] font-bold tracking-widest text-orange-300 uppercase">BEST PINCH</div>
+                  <div className="font-mono-num text-xl font-black text-orange-100">{hud.pinch.bestPeakKph} KPH</div>
+                </div>
+              </div>
             ) : (
               <div className="ts-match-scorecard flex items-center overflow-hidden rounded-xl border border-white/15 bg-[#0a0e1c]/90 shadow-2xl">
                 <div className="font-display flex items-center gap-3 border-r-2 border-sky-400/55 bg-gradient-to-br from-sky-500/40 to-blue-800/25 px-5 py-2.5 text-[26px] font-bold tracking-wide text-sky-200">
@@ -1177,7 +1198,7 @@ export default function App() {
                 }}
                 className="cursor-pointer rounded-lg border border-white/20 bg-[#0f162a]/90 px-3 py-2 text-xs font-semibold tracking-wide whitespace-nowrap text-slate-200 uppercase transition-colors hover:border-sky-400 hover:bg-[#1e3159] hover:text-white"
               >
-                Mode: {teamSize}
+                {arenaMode === 'pinch_challenge' ? 'PINCH: YOU + AI' : `Mode: ${teamSize}`}
               </button>
               <button
                 type="button"
@@ -1206,6 +1227,8 @@ export default function App() {
                                     ? 'border-lime-300 bg-gradient-to-br from-lime-600/90 to-emerald-700/90 text-white'
                                     : arenaMode === 'hyper_pinball'
                                       ? 'border-cyan-300 bg-gradient-to-br from-cyan-600/90 to-fuchsia-700/90 text-white'
+                                      : arenaMode === 'pinch_challenge'
+                                      ? 'border-amber-300 bg-gradient-to-br from-amber-500/90 to-orange-700/90 text-white'
                                       : arenaMode === 'gocar'
                                         ? 'border-emerald-300 bg-gradient-to-br from-emerald-600/90 to-teal-700/90 text-white'
                                         : 'border-white/20 bg-[#0f162a]/90 text-slate-200 hover:border-sky-400 hover:bg-[#1e3159] hover:text-white'
@@ -1640,10 +1663,11 @@ export default function App() {
               </div>
             )}
 
+            {arenaMode === 'pinch_challenge' && <div className="rounded border border-amber-300/30 bg-amber-500/10 p-2 text-xs text-amber-100">PINCH LAB · You and one AI start together. Hit the ball at the same time to launch it down the custom court. Best distance and peak speed are tracked; attempts reset automatically. Training uses one unmutated ball.</div>}
             {arenaMode === 'car_baseball' && <div className="rounded border border-red-300/30 bg-red-500/10 p-2 text-xs text-red-100">11 contestants · 11 separate baseball fields · You + 10 AIs · One runs leaderboard. Your personal pause never stops rivals.</div>}
             {arenaMode === 'car_tennis' && <div className="rounded border border-lime-300/30 bg-lime-500/10 p-2 text-xs text-lime-100">ONE shared tennis court. Choose 1v1, 2v2, 3v3, 4v4, 5v5, 10v10, or 11v11 below. Teams share their half; no private courts.</div>}
             {/* Team Size */}
-            {!isSportsMode(arenaMode) && arenaMode !== 'car_baseball' && arenaMode !== 'gocar' && <div>
+            {!isSportsMode(arenaMode) && arenaMode !== 'car_baseball' && arenaMode !== 'gocar' && arenaMode !== 'pinch_challenge' && <div>
               <div className="mb-1.5 text-[10px] font-bold tracking-[0.18em] text-slate-400 uppercase">
                 Team Size
               </div>
