@@ -193,6 +193,28 @@ test('private multiballs assign distinct Drive models across the full loaded poo
   assert.ok(balls.every((ball) => ball.defaultMesh.parent === null), 'remove each standard sphere once its real model is installed');
 });
 
+test('100-ball model scheduling avoids an impossible unique-model search', () => {
+  const engine = Object.create(ArenaEngine.prototype) as ArenaEngine & Record<string, unknown>;
+  const extras = Array.from({ length: PRIVATE_MATCH_MAX_BALLS - 1 }, () => ({
+    modelId: null as string | null, pendingModel: null as { id: string; folderName: string } | null,
+    modelVersion: 0, loadingModel: true,
+  }));
+  Object.assign(engine, {
+    arenaMode: 'normal', privateBallModelCycleUsedIds: new Set<string>(),
+    privateMatchSettings: { enabled: true, mode: 'normal', ballCount: PRIVATE_MATCH_MAX_BALLS, mutations: [] },
+    privateExtraBalls: extras, primaryBall: {}, primaryPrivateBallModelId: null, primaryPrivateBallPendingModel: null,
+    primaryPrivateBallLoadingModel: true, primaryPrivateBallModelVersion: 0,
+    gocarDrivePool: Array.from({ length: 6 }, (_, i) => ({ id: `small-pool-${i}`, folderName: `ball-${i}` })),
+  });
+  (engine as unknown as { schedulePrivateBallModelChanges: () => void }).schedulePrivateBallModelChanges();
+  const selected = [
+    (engine as unknown as { primaryPrivateBallPendingModel: { id: string } | null }).primaryPrivateBallPendingModel?.id,
+    ...extras.map((ball) => ball.pendingModel?.id),
+  ];
+  assert.equal(selected.length, PRIVATE_MATCH_MAX_BALLS);
+  assert.ok(selected.every(Boolean), 'all 100 balls should receive a candidate without crashing');
+});
+
 test('private match model preloading prioritizes active balls and warms the full pool', () => {
   const engine = Object.create(ArenaEngine.prototype) as ArenaEngine & Record<string, unknown>;
   const warmed: string[] = [];
