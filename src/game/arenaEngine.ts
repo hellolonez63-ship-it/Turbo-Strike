@@ -496,6 +496,9 @@ export class ArenaEngine {
   private privateMutationSet = new Set<PrivateMutationId>();
   private privateExtraBallModelRotation = 0;
   private privateExtraBallRotationPending = false;
+  private primaryPrivateBallModelId: string | null = null;
+  private primaryPrivateBallModelVersion = 0;
+  private primaryPrivateBallLoadingModel = false;
   private privateExtraBalls: PrivateExtraBall[] = [];
   private privateBallInstances: THREE.Group[] | null = null;
   private privateBallShadowGeometry = new THREE.RingGeometry(BASE_BALL_R * 0.72, BASE_BALL_R * 1.05, 24);
@@ -651,6 +654,7 @@ export class ArenaEngine {
           : this.getGocarBallCountForMatch();
         for (const contestant of this.gocarContestants) this.setContestantBallCount(contestant, target, contestant.holeIndex);
       } else if (this.privateMatchSettings?.enabled) {
+        if (this.privateMatchSettings.ballCount > 1) void this.assignPrivatePrimaryBallModel();
         const count = Math.min(this.privateExtraBalls.length, this.privateMatchSettings.ballCount - 1);
         for (let i = 0; i < count; i++) void this.assignPrivateExtraBallModel(this.privateExtraBalls[i]);
       }
@@ -1330,12 +1334,14 @@ export class ArenaEngine {
     this.gocarDrivePool = [...balls];
     this.gocarDriveInventory = [...inventory];
     for (const ball of this.privateExtraBalls ?? []) ball.modelVersion++;
+    this.primaryPrivateBallModelVersion++;
     this.gocarDriveToken = accessToken;
     if (this.isGocarMode() && this.gocarContestants.length > 0) {
       void this.assignGocarDriveBalls();
     }
     for (const rival of this.bowlingRivals ?? []) void this.assignBowlingRivalModel(rival);
     if (this.privateMatchSettings?.enabled && !this.isGocarMode()) {
+      if (this.privateMatchSettings.ballCount > 1) void this.assignPrivatePrimaryBallModel();
       const count = Math.min(this.privateExtraBalls.length, this.privateMatchSettings.ballCount - 1);
       for (let i = 0; i < count; i++) void this.assignPrivateExtraBallModel(this.privateExtraBalls[i]);
     }
@@ -3922,49 +3928,92 @@ export class ArenaEngine {
     this.privateExtraBallRotationPending = true;
   }
 
-  private applyPrivateBallRotationTint(): void {
-    const hueFor = (index: number) => ((index + this.privateExtraBallModelRotation) * 0.61803398875) % 1;
-    const tintModel = (root: THREE.Object3D, hue: number) => {
-      const tint = new THREE.Color().setHSL(hue, 0.96, 0.78);
-      root.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-          const color = (material as THREE.MeshStandardMaterial).color;
-          if (!color) continue;
-          let baseColor = material.userData.privateBallBaseColor as THREE.Color | undefined;
-          if (!baseColor) {
-            baseColor = color.clone();
-            material.userData.privateBallBaseColor = baseColor;
-          }
-          color.copy(baseColor).multiply(tint);
-        }
-      });
-    };
-    if (this.primaryBall) {
-      const hue = hueFor(-1);
-      if (this.primaryBall.customModel) tintModel(this.primaryBall.customModel, hue);
-      else this.primaryBall.defaultMesh.material.color.setHSL(hue, 0.9, 0.7);
-    }
-    for (let i = 0; i < this.privateExtraBalls.length; i++) {
-      const ball = this.privateExtraBalls[i];
-      const hue = hueFor(i);
-      if (ball.state.customModel) tintModel(ball.state.customModel, hue);
-      else ball.defaultMesh.material.color.setHSL(hue, 0.9, 0.66);
-    }
-  }
-
   private applyPendingPrivateBallModelRotation(): void {
     if (!this.privateExtraBallRotationPending) return;
     this.privateExtraBallRotationPending = false;
-    this.privateExtraBallModelRotation = (this.privateExtraBallModelRotation + 1) % 360;
+    this.privateExtraBallModelRotation++;
     if (!this.privateMatchSettings?.enabled || this.isGocarMode() || this.privateMatchSettings.ballCount <= 1) return;
-    this.applyPrivateBallRotationTint();
+    this.primaryPrivateBallModelVersion++;
+    if (!this.primaryPrivateBallLoadingModel) void this.assignPrivatePrimaryBallModel();
     const count = Math.min(this.privateExtraBalls.length, this.privateMatchSettings.ballCount - 1);
     for (let i = 0; i < count; i++) {
       const ball = this.privateExtraBalls[i];
       ball.modelVersion++;
       if (!ball.loadingModel) void this.assignPrivateExtraBallModel(ball);
+    }
+  }
+
+  private makePrivateDriveBallModel(template: THREE.Object3D): THREE.Group {
+    const wrapper = new THREE.Group();
+    wrapper.userData.privateDriveBallModel = true;
+    wrapper.scale.setScalar(BASE_BALL_R / GOCAR_BALL_R);
+    wrapper.add(template.clone(true));
+    wrapper.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const cloneMaterial = (material: THREE.Material): THREE.Material => {
+        const cloned = material.clone();
+        cloned.userData.privateBallOwnedMaterial = true;
+        return cloned;
+      };
+      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(cloneMaterial) : cloneMaterial(mesh.material);
+    });
+    return wrapper;
+  }
+
+  private removePrivateBallCustomModel(ball: BallState): void {
+    const previous = ball.customModel;
+    if (!previous) return;
+    ball.mesh.remove(previous);
+    if (previous.userData.privateDriveBallModel || previous.userData.sharedTemplate) {
+      previous.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+          if (material.userData.privateBallOwnedMaterial) material.dispose();
+        }
+      });
+    } else {
+      this.disposeObject3D(previous);
+    }
+    ball.customModel = null;
+  }
+
+  private async pickNextPrivateBallModel(currentId: string | null, offset: number): Promise<DrivePickedBall | null> {
+    const pool = this.gocarDrivePool;
+    if (pool.length) {
+      for (let step = 0; step < pool.length; step++) {
+        const candidate = pool[(offset + this.privateExtraBallModelRotation + step) % pool.length];
+        if (candidate.id !== currentId) return candidate;
+      }
+    }
+    return this.pickNextDriveBallCandidate(currentId, new Set());
+  }
+
+  private async assignPrivatePrimaryBallModel(): Promise<void> {
+    const primary = this.primaryBall;
+    if (!primary || !this.privateMatchSettings?.enabled || this.isGocarMode() || this.privateMatchSettings.ballCount <= 1 ||
+      this.primaryPrivateBallLoadingModel || (!this.gocarDrivePool.length && !this.gocarDriveInventory.length)) return;
+    const version = this.primaryPrivateBallModelVersion;
+    const alive = () => !this.disposed && this.primaryBall === primary && this.primaryPrivateBallModelVersion === version;
+    this.primaryPrivateBallLoadingModel = true;
+    try {
+      const picked = await this.pickNextPrivateBallModel(this.primaryPrivateBallModelId, 0);
+      if (!picked || !alive()) return;
+      const template = await this.getOrBuildDriveTemplate(picked);
+      if (!alive()) return;
+      const wrapper = this.makePrivateDriveBallModel(template.root);
+      this.removePrivateBallCustomModel(primary);
+      primary.mesh.add(wrapper);
+      primary.customModel = wrapper;
+      primary.defaultMesh.visible = false;
+      this.primaryPrivateBallModelId = picked.id;
+    } catch { /* Keep the current ball model if Drive is unavailable. */ }
+    finally {
+      this.primaryPrivateBallLoadingModel = false;
+      if (!this.disposed && this.primaryBall === primary && this.primaryPrivateBallModelVersion !== version) {
+        void this.assignPrivatePrimaryBallModel();
+      }
     }
   }
 
@@ -4003,53 +4052,17 @@ export class ArenaEngine {
     const alive = () => !this.disposed && ball.modelVersion === version && this.privateExtraBalls.includes(ball);
     ball.loadingModel = true;
     try {
-      const pool = this.gocarDrivePool;
-      const picked = pool.length
-        ? pool[(index + 1 + this.privateExtraBallModelRotation) % pool.length]
-        : await this.pickNextDriveBallCandidate(ball.modelId, new Set());
+      const picked = await this.pickNextPrivateBallModel(ball.modelId, index + 1);
       if (!picked || !alive()) return;
       const template = await this.getOrBuildDriveTemplate(picked);
       if (!alive()) return;
-      const wrapper = new THREE.Group(); wrapper.userData.sharedTemplate = true;
-      wrapper.scale.setScalar(BASE_BALL_R / GOCAR_BALL_R);
-      wrapper.add(template.root.clone(true));
-      const hue = ((index + this.privateExtraBallModelRotation) * 0.61803398875) % 1;
-      const tint = new THREE.Color().setHSL(hue, 0.72, 0.78);
-      wrapper.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        const cloneMaterial = (material: THREE.Material): THREE.Material => {
-          const cloned = material.clone();
-          const standard = cloned as THREE.MeshStandardMaterial;
-          if (standard.color) {
-            cloned.userData.privateBallBaseColor = standard.color.clone();
-            standard.color.multiply(tint);
-          }
-          cloned.userData.privateBallOwnedMaterial = true;
-          return cloned;
-        };
-        mesh.material = Array.isArray(mesh.material) ? mesh.material.map(cloneMaterial) : cloneMaterial(mesh.material);
-      });
-      for (const child of [...ball.mesh.children]) {
-        ball.mesh.remove(child);
-        if (child === ball.defaultMesh) {
-          if (Array.isArray(ball.defaultMesh.material)) ball.defaultMesh.material.forEach((m) => m.dispose());
-          else ball.defaultMesh.material.dispose();
-        } else {
-          child.traverse((obj) => {
-            const mesh = obj as THREE.Mesh;
-            if (!mesh.isMesh) return;
-            for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-              if (material.userData.privateBallOwnedMaterial) material.dispose();
-            }
-          });
-          this.disposeObject3D(child);
-        }
-      }
+      const wrapper = this.makePrivateDriveBallModel(template.root);
+      this.removePrivateBallCustomModel(ball.state);
       ball.mesh.add(wrapper);
       ball.state.customModel = wrapper;
+      ball.defaultMesh.visible = false;
       ball.modelId = picked.id;
-    } catch { /* Keep the visible sphere if Drive is unavailable. */ }
+    } catch { /* Keep the current ball model if Drive is unavailable. */ }
     finally {
       ball.loadingModel = false;
       if (!this.disposed && this.privateExtraBalls.includes(ball) && ball.modelVersion !== version) void this.assignPrivateExtraBallModel(ball);
@@ -4073,7 +4086,7 @@ export class ArenaEngine {
       ball.radius = radius;
       ball.state.radius = radius;
       if (!ball.state.customModel) {
-        ball.defaultMesh.material.color.setHSL(((i + this.privateExtraBallModelRotation) * 0.61803398875) % 1, 0.72, 0.62);
+        ball.defaultMesh.material.color.setHSL((i * 0.61803398875) % 1, 0.72, 0.62);
       }
       ball.pos.set(
         THREE.MathUtils.clamp(origin.x + Math.cos(angle) * ring, -this.arena.HALF_W + radius + 1, this.arena.HALF_W - radius - 1),
