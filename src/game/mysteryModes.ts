@@ -48,9 +48,9 @@ export class MysteryMatch {
       this.focus.set([0, -22, 0, 22][location], 0, [0, -24, 24, 0][location]);
     }
   }
-  advance(dt: number, ball: MysteryBall): MysteryEvent[] {
+  advance(dt: number, ball: MysteryBall, advanceClock = true): MysteryEvent[] {
     const events: MysteryEvent[] = [];
-    this.time += dt; this.cooldown = Math.max(0, this.cooldown - dt); this.updateFocus();
+    if (advanceClock) { this.time += dt; this.cooldown = Math.max(0, this.cooldown - dt); this.updateFocus(); }
     if (this.mode === 'mystery_crown' && ball.pos.y <= ball.radius + 1) {
       const grip = Math.exp(-0.7 * dt); ball.vel.x *= grip; ball.vel.z *= grip;
     }
