@@ -27,11 +27,12 @@ jobs:
         shell: bash
         run: |
           set +e
+          export CARGO_TERM_COLOR=never
           bash scripts/build-rocketsim-wasm.sh > "$RUNNER_TEMP/rocketsim-build.log" 2>&1
           result=$?
           cat "$RUNNER_TEMP/rocketsim-build.log"
           if [[ $result -ne 0 ]]; then
-            detail="$(tail -n 18 "$RUNNER_TEMP/rocketsim-build.log" | tr '\\n' ' ' | cut -c1-3000)"
+            detail="$(tail -n 24 "$RUNNER_TEMP/rocketsim-build.log" | sed -E 's/\x1B\[[0-9;]*[[:alpha:]]//g' | tr '\n' ' ' | cut -c1-3000)"
             echo "::error title=RocketSim WASM build failed::$detail"
             exit "$result"
           fi
