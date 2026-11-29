@@ -1,0 +1,14 @@
+[package]
+name = "turbo_rocketsim_wasm"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+glam = "0.34"
+rocketsim = { path = "../rocketsim", default-features = false }
+
+[workspace]

@@ -1,12 +1,12 @@
 # RocketSim WASM integration plan
 
-## Target runtime and current blocker
+## Target runtime and current implementation stage
 
-The target remains a multi-car RocketSim world behind a browser WASM boundary. Turbo Strike must stay responsible for visuals, input acquisition, AI decisions, scoring, replay presentation, and mode UI, while RocketSim owns authoritative car, ball, wheel-contact, and arena stepping.
+The selected target is the official Rust v3 RocketSim core at commit `0da06db6e91da1e5f7e08a0d4a5ab7b7638d00a1`, compiled to browser WebAssembly with a small Turbo Strike C-ABI bridge. The bridge exposes multiple car slots, player/AI controls, ball/car snapshots, and core mutator parameters. Turbo Strike remains responsible for visuals, AI decisions, scoring, replay presentation, and mode UI.
 
-A build spike against the Rust C-ABI bridge at `ArchiveContainer/RLSimRust_EDIT` commit `51973dc1ad86308bb65f40d476e5435446868819` failed in GitHub Actions: its RocketSim fork did not compile against the dependencies resolved by its manifest (43 Rust compiler errors, including incompatible `glam` APIs and collision-flag types). That bridge is **not** a viable runtime yet and no WASM binary has been enabled or shipped. The failing build workflow was removed rather than leaving a red, misleading CI check.
+A previous attempt using a separate Rust bridge fork failed to compile and was removed. The current build path now starts from the official RocketSim source, applies a narrow source patch in a temporary build checkout to accept runtime-generated CMF geometry, and builds the bridge without adding engine source or collision files to this repository. CI commits the generated WASM only after compilation and export verification succeed.
 
-The repository constraints still rule out adding C++ source or prebuilt collision-mesh files. The viable next path is to validate a maintained RocketSim source baseline, compile it to WASM outside the repository, and supply procedural arena triangles at runtime. Only a verified WASM artifact and the TypeScript bridge should ship.
+The runtime is not yet connected to live matches. The remaining stages are: implement the runtime arena-mesh generator, add and test the TypeScript WASM adapter and coordinate transforms, route all eligible player/AI cars and the primary ball through one synchronized world, then map supported mode effects while retaining explicit fallbacks for unsupported modes.
 
 ## Integration invariants
 
