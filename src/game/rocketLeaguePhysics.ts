@@ -15,14 +15,25 @@ import type { BallState, CarInput, CarState } from './types';
 export const ROCKETSIM_REFERENCE = 'https://github.com/ZealanL/RocketSim/tree/0da06db6e91da1e5f7e08a0d4a5ab7b7638d00a1/rocketsim/src/sim';
 export const ROCKETSIM_UU_PER_GAME_UNIT = 50;
 export const ROCKETSIM_TICK_RATE = 120;
+export const ROCKETSIM_FIXED_DT = 1 / ROCKETSIM_TICK_RATE;
+export const ROCKETSIM_MAX_FRAME_STEPS = 6;
+export function consumeRocketSimFixedSteps(accumulator: number, elapsed: number): { steps: number; remainder: number } {
+  const available = Math.min(Math.max(0, accumulator) + Math.max(0, elapsed), ROCKETSIM_FIXED_DT * ROCKETSIM_MAX_FRAME_STEPS);
+  const steps = Math.floor((available + 1e-10) / ROCKETSIM_FIXED_DT);
+  return { steps, remainder: available - steps * ROCKETSIM_FIXED_DT };
+}
 export const ROCKETSIM_GRAVITY = 650 / ROCKETSIM_UU_PER_GAME_UNIT;
-export const ROCKETSIM_MAX_CAR_SPEED = 2300 / ROCKETSIM_UU_PER_GAME_UNIT;
+export const ROCKETSIM_MAX_DRIVE_SPEED_UU = 1410;
+export const ROCKETSIM_MAX_BOOST_SPEED_UU = 2300;
+export const ROCKETSIM_MAX_CAR_SPEED = ROCKETSIM_MAX_BOOST_SPEED_UU / ROCKETSIM_UU_PER_GAME_UNIT;
 export const ROCKETSIM_MAX_BALL_SPEED = 6000 / ROCKETSIM_UU_PER_GAME_UNIT;
 export const ROCKETSIM_BALL_DRAG = 0.03;
 export const ROCKETSIM_BALL_RESTITUTION = 0.6;
 export const ROCKETSIM_CAR_BALL_RESTITUTION = 0;
 export const ROCKETSIM_BALL_MASS = 30;
 export const ROCKETSIM_CAR_MASS = 180;
+export const ROCKETSIM_ENGINE_ACCEL_UU = 288000 / ROCKETSIM_CAR_MASS;
+export const ROCKETSIM_BRAKE_ACCEL_UU = 3500;
 export const ROCKETSIM_JUMP_IMPULSE = (875 / 3) / ROCKETSIM_UU_PER_GAME_UNIT;
 export const ROCKETSIM_JUMP_ACCEL = (4375 / 3) / ROCKETSIM_UU_PER_GAME_UNIT;
 export const ROCKETSIM_JUMP_MIN_HOLD = 3 / ROCKETSIM_TICK_RATE;
@@ -179,10 +190,9 @@ function applyGroundDrive(car: RocketSimCarDynamicsState, input: CarInput, dt: n
   }
 
   const driveFactor = engineThrottle !== 0 ? rocketSimDriveTorqueFactor(forwardSpeedUU) : 1;
-  const engineAccel = (288000 / ROCKETSIM_CAR_MASS / ROCKETSIM_UU_PER_GAME_UNIT) * engineThrottle * driveFactor;
-  // RocketSim sends wheel-brake torque through the tire contact solver. The
-  // browser port models the resulting deceleration against its procedural floor.
-  const brakeAccel = Math.max(10500 / ROCKETSIM_CAR_MASS / ROCKETSIM_UU_PER_GAME_UNIT, 28) * realBrake;
+  const engineAccel = (ROCKETSIM_ENGINE_ACCEL_UU / ROCKETSIM_UU_PER_GAME_UNIT) * engineThrottle * driveFactor;
+  // Native-unit accelerations are converted to game units per second squared.
+  const brakeAccel = (ROCKETSIM_BRAKE_ACCEL_UU / ROCKETSIM_UU_PER_GAME_UNIT) * realBrake;
   car.vel.addScaledVector(axes.forward, engineAccel * dt);
   if (realBrake > 0 && Math.abs(forwardSpeed) > 1e-5) {
     const deceleration = Math.min(Math.abs(forwardSpeed), brakeAccel * dt);
@@ -335,6 +345,13 @@ export function stepRocketSimCar(car: RocketSimCarDynamicsState, input: CarInput
     }
     events.boosting ||= boosting;
     car.isBoosting = boosting;
+    if (car.grounded && !boosting) {
+      const forwardSpeed = car.vel.dot(axes.forward);
+      const driveCap = ROCKETSIM_MAX_DRIVE_SPEED_UU / ROCKETSIM_UU_PER_GAME_UNIT;
+      if (Math.abs(forwardSpeed) > driveCap) {
+        car.vel.addScaledVector(axes.forward, -Math.sign(forwardSpeed) * (Math.abs(forwardSpeed) - driveCap));
+      }
+    }
     clampLength(car.vel, ROCKETSIM_MAX_CAR_SPEED);
     car.pos.addScaledVector(car.vel, stepDt);
     if (car.flipTimer > 0) car.flipTimer = Math.max(0, car.flipTimer - stepDt);

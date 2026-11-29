@@ -10,7 +10,13 @@ import {
   ROCKETSIM_BOOST_ACCEL,
   ROCKETSIM_GRAVITY,
   ROCKETSIM_JUMP_IMPULSE,
+  ROCKETSIM_FIXED_DT,
+  ROCKETSIM_MAX_DRIVE_SPEED_UU,
+  ROCKETSIM_MAX_BOOST_SPEED_UU,
+  ROCKETSIM_ENGINE_ACCEL_UU,
+  ROCKETSIM_BRAKE_ACCEL_UU,
   ROCKETSIM_MAX_CAR_SPEED,
+  consumeRocketSimFixedSteps,
   ROCKETSIM_UU_PER_GAME_UNIT,
   rocketSimCurve,
   rocketSimDriveTorqueFactor,
@@ -71,6 +77,21 @@ test('RocketSim port is enabled in standard play and Pinch Lab, but leaves arcad
   assert.equal(engine.usesRocketSimBallPhysics(), false);
 });
 
+test('RocketSim wheel contact detects all four flat-floor supports instead of a center-height heuristic', () => {
+  const engine = Object.create(ArenaEngine.prototype) as any;
+  engine.arena = { HALF_W: 40, HALF_L: 60, CORNER_R: 7, RAMP_R: 7 };
+  const groundedCar = car({ pos: new THREE.Vector3(0, 1.05, 0) });
+  const contact = engine.getRocketSimWheelContact(groundedCar);
+  assert.equal(contact.count, 4);
+  assert.ok(contact.normal.distanceTo(new THREE.Vector3(0, 1, 0)) < 1e-8);
+  groundedCar.pos.y = 4;
+  assert.equal(engine.getRocketSimWheelContact(groundedCar).count, 0);
+  groundedCar.pos.set(0, 1.05, 55);
+  const rampContact = engine.getRocketSimWheelContact(groundedCar);
+  assert.ok(rampContact.count >= 2);
+  assert.ok(rampContact.normal.y > 0.7);
+});
+
 test('RocketSim reference curves interpolate and clamp using upstream speed knots', () => {
   assert.equal(rocketSimCurve([[0, 1], [10, 0]], -1), 1);
   assert.equal(rocketSimCurve([[0, 1], [10, 0]], 12), 0);
@@ -82,11 +103,31 @@ test('RocketSim reference curves interpolate and clamp using upstream speed knot
   assert.equal(rocketSimSteeringAngle(3000), 0.03454);
 });
 
+test('RocketSim fixed-step accumulator advances exactly twice at 60 FPS', () => {
+  assert.equal(ROCKETSIM_FIXED_DT, 1 / 120);
+  const frame60 = consumeRocketSimFixedSteps(0, 1 / 60);
+  assert.equal(frame60.steps, 2);
+  assert.ok(frame60.remainder < 1e-10);
+  const accumulated = consumeRocketSimFixedSteps(frame60.remainder, 1 / 120);
+  assert.equal(accumulated.steps, 1);
+  assert.equal(ROCKETSIM_UU_PER_GAME_UNIT, 50);
+  assert.equal(ROCKETSIM_MAX_DRIVE_SPEED_UU, 1410);
+  assert.equal(ROCKETSIM_MAX_BOOST_SPEED_UU, 2300);
+  assert.equal(ROCKETSIM_ENGINE_ACCEL_UU, 1600);
+  assert.equal(ROCKETSIM_BRAKE_ACCEL_UU, 3500);
+});
+
 test('RocketSim ground drive, boost consumption, and speed cap use UU-scaled values', () => {
   const c = car();
   stepRocketSimCar(c, { ...neutral, throttle: 1 }, 1 / 120);
   assert.ok(Math.abs(c.vel.length() - (288000 / 180 / ROCKETSIM_UU_PER_GAME_UNIT / 120)) < 1e-8);
   assert.equal(ROCKETSIM_BOOST_ACCEL, 2975 / 3 / ROCKETSIM_UU_PER_GAME_UNIT);
+  const braking = car({ vel: new THREE.Vector3(0, 0, -10) });
+  stepRocketSimCar(braking, { ...neutral, throttle: -1 }, 1 / 120);
+  assert.ok(Math.abs(Math.abs(braking.vel.z) - (10 - ROCKETSIM_BRAKE_ACCEL_UU / ROCKETSIM_UU_PER_GAME_UNIT / 120)) < 1e-8);
+  const driveCapped = car({ vel: new THREE.Vector3(0, 0, -40) });
+  stepRocketSimCar(driveCapped, neutral, ROCKETSIM_FIXED_DT);
+  assert.ok(Math.abs(driveCapped.vel.length() - ROCKETSIM_MAX_DRIVE_SPEED_UU / ROCKETSIM_UU_PER_GAME_UNIT) < 1e-8);
   c.vel.set(ROCKETSIM_MAX_CAR_SPEED - 1, 0, 0);
   stepRocketSimCar(c, { ...neutral, boost: true }, 1 / 30);
   assert.ok(c.vel.length() <= ROCKETSIM_MAX_CAR_SPEED + 1e-8);
