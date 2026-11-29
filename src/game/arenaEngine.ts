@@ -86,7 +86,7 @@ import { GoalNet } from './goalNet';
 import { TemplateCache } from './templateCache';
 import { HoopsNetSystem } from './hoopsNet';
 import { SoundEngine } from './sound';
-import { normalizePrivateMatchSettings, PRIVATE_MATCH_MAX_BALLS, type PrivateMatchSettings, type PrivateMutationId } from './privateMatch';
+import { getHoopScoreRadius, normalizePrivateMatchSettings, PRIVATE_MATCH_MAX_BALLS, type PrivateMatchSettings, type PrivateMutationId } from './privateMatch';
 import { BowlingGame, VOLLEY_GRAVITY, VOLLEY_NET_HEIGHT, volleyGroundPoint, volleyWinner } from './sportsRules';
 import { baseballLanding } from './batSports';
 import { SportsWorld, isSportsMode } from './sportsWorld';
@@ -652,6 +652,8 @@ export class ArenaEngine {
       this.setArenaMode(this.privateMatchSettings.mode, false);
     }
     if (this.engineReady) {
+      this.ball.radius = this.privateBallRadius(this.pendingBallRadius);
+      this.syncBallScale();
       if (this.isGocarMode() && this.gocarContestants.length > 0) {
         const target = this.privateMatchSettings?.enabled && this.privateMatchSettings.mode === 'gocar'
           ? this.privateMatchSettings.ballCount
@@ -677,7 +679,8 @@ export class ArenaEngine {
   }
 
   private privateBallRadius(base = BASE_BALL_R): number {
-    return this.hasPrivateMutation('giant_ball') ? base * 1.6 : base;
+    if (this.hasPrivateMutation('giant_ball')) return Math.max(base * 1.6, HOOP_TOWER_RIM_R + 1);
+    return this.hasPrivateMutation('tiny_ball') ? base * 0.55 : base;
   }
 
   setDifficulty(value: AiDifficulty): void {
@@ -4294,14 +4297,15 @@ export class ArenaEngine {
         const t = THREE.MathUtils.clamp((planeY - ball.prevPos.y) / (ball.pos.y - ball.prevPos.y || -1), 0, 1);
         const x = ball.prevPos.x + (ball.pos.x - ball.prevPos.x) * t;
         const z = ball.prevPos.z + (ball.pos.z - ball.prevPos.z) * t;
-        const clearR = hoop.rimR - hoop.tubeR;
-        if (Math.hypot(x, z + hoop.rimZAbs) < clearR) {
+        const scoreRadius = getHoopScoreRadius(ball.radius, hoop.rimR, hoop.tubeR);
+        if (scoreRadius <= 0) continue;
+        if (Math.hypot(x, z + hoop.rimZAbs) < scoreRadius) {
           this.onGoalScored('blue', floor + 1);
           ball.scored = true;
           this.callbacks.onBallEvent?.('PRIVATE BALL SCORE');
           return true;
         }
-        if (Math.hypot(x, z - hoop.rimZAbs) < clearR) {
+        if (Math.hypot(x, z - hoop.rimZAbs) < scoreRadius) {
           this.onGoalScored('orange', floor + 1);
           ball.scored = true;
           this.callbacks.onBallEvent?.('PRIVATE BALL SCORE');
@@ -6272,9 +6276,16 @@ export class ArenaEngine {
     );
     const sdt = dt / steps;
     const baseGravity = this.mysteryMatch?.gravity ?? (this.arenaMode === 'volleycar' ? VOLLEY_GRAVITY : isPinball ? 8.8 : 17.5);
-    const ballGravity = baseGravity * (this.hasPrivateMutation('moon_gravity') ? 0.32 : 1);
-    const ballDrag = this.hasPrivateMutation('low_friction') ? -0.012 : isTower ? -0.025 : isPinball ? -0.018 : -0.07;
-    const ballRestitution = this.hasPrivateMutation('super_bounce') ? 1.08 : isPinball ? 0.98 : isTower ? 0.9 : 0.85;
+    const gravityScale = this.hasPrivateMutation('zero_gravity') ? 0
+      : this.hasPrivateMutation('super_gravity') ? 2.3
+        : this.hasPrivateMutation('heavy_ball') ? 1.65
+          : this.hasPrivateMutation('feather_ball') ? 0.55 : 1;
+    const ballGravity = baseGravity * gravityScale * (this.hasPrivateMutation('moon_gravity') ? 0.32 : 1);
+    const ballDrag = this.hasPrivateMutation('sticky_ball') ? -0.16
+      : this.hasPrivateMutation('low_friction') ? -0.012 : isTower ? -0.025 : isPinball ? -0.018 : -0.07;
+    const ballRestitution = this.hasPrivateMutation('chaos_bounce') ? 1.28
+      : this.hasPrivateMutation('soft_bounce') ? 0.55
+        : this.hasPrivateMutation('super_bounce') ? 1.08 : isPinball ? 0.98 : isTower ? 0.9 : 0.85;
     const maxAngSpeed = superfast || isTower || isPinball ? 88 : 38;
     const modeMaxSpd = superfast
       ? this.ballMaxSpeed
@@ -6385,8 +6396,9 @@ export class ArenaEngine {
         const curSpdSq = this.ball.vel.lengthSq();
         if (curSpdSq > 16 && curSpdSq < 19600 && this.ball.angVel.lengthSq() > 0.36) {
           _spinAxis.crossVectors(this.ball.angVel, this.ball.vel);
-          const magLat = 0.0028;
-          const magVert = 0.0012;
+          const curveScale = this.hasPrivateMutation('curveball') ? 3.2 : 1;
+          const magLat = 0.0028 * curveScale;
+          const magVert = 0.0012 * curveScale;
           let ax = _spinAxis.x * magLat;
           let ay = _spinAxis.y * magVert;
           let az = _spinAxis.z * magLat;
@@ -6582,13 +6594,13 @@ export class ArenaEngine {
               car.hitCooldown = 0.22;
               if (mult > 1) this.triggerLuckyFeedback(car.name, mult, evTime);
             }
-            const hitMult = superfast
+            const hitMult = (superfast
               ? car.hitCooldown > 0 && !fresh
                 ? 1.0
                 : this.ballMaxSpeed / BASE_BALL_MAX_SPEED
               : isTower
                 ? 2.85
-                : 1.0;
+                : 1.0) * (this.hasPrivateMutation('turbo_kick') ? 1.65 : 1);
 
             // Determine car's actual shooting direction (dodge direction if mid-flip, else car nose _fwd)
             if (car.flipTimer > 0) {
@@ -7232,8 +7244,8 @@ export class ArenaEngine {
       this.applyObject3DToBall(nextBall.root, nextBall.label);
     }
 
-    this.ball.radius = this.hasPrivateMutation('giant_ball')
-      ? Math.max(this.pendingBallRadius, BASE_BALL_R * 1.6)
+    this.ball.radius = this.hasPrivateMutation('giant_ball') || this.hasPrivateMutation('tiny_ball')
+      ? this.privateBallRadius(this.pendingBallRadius)
       : this.pendingBallRadius;
     this.syncBallScale();
     while (this.replayFrames.length > 0) {
@@ -8120,7 +8132,9 @@ export class ArenaEngine {
       const curY = this.ball.pos.y;
       if (curY >= prevY) return;
       const isHoopsTower = this.arenaMode === 'hoops_tower';
-      const clearR = hoop.rimR - hoop.tubeR;
+      // The ball must fit wholly inside the rim opening; oversized mutation balls cannot score hoops.
+      const scoreRadius = getHoopScoreRadius(this.ball.radius, hoop.rimR, hoop.tubeR);
+      if (scoreRadius <= 0) return;
 
       for (let end = 0; end < 2; end++) {
         const zSign = end === 0 ? -1 : 1; // -1 = Orange hoop (Blue scores), +1 = Blue hoop (Orange scores)
@@ -8151,7 +8165,7 @@ export class ArenaEngine {
               this.prevSubstepBallPos.x + (this.ball.pos.x - this.prevSubstepBallPos.x) * frac;
             const cz =
               this.prevSubstepBallPos.z + (this.ball.pos.z - this.prevSubstepBallPos.z) * frac;
-            if (Math.hypot(cx, cz - zRim) < clearR) {
+            if (Math.hypot(cx, cz - zRim) < scoreRadius) {
               this.onGoalScored(zSign < 0 ? 'blue' : 'orange', t + 1);
               return;
             }
