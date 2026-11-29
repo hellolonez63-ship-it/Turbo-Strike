@@ -227,7 +227,7 @@ export class GoalNet {
     this.activeTimer = Math.max(this.activeTimer, 1.8);
   }
 
-  private resolveSoftGoalPanels(b: BallState, previousPos: THREE.Vector3): boolean {
+  private resolveSoftGoalPanels(b: BallState, previousPos: THREE.Vector3, dt: number): boolean {
     const r = b.radius;
     const backZ = this.z0 + Math.sign(this.z0 || 1) * this.gd;
     const zSign = Math.sign(this.z0 || 1);
@@ -235,19 +235,27 @@ export class GoalNet {
 
     const startDepth = (previousPos.z - backZ) * zSign;
     const endDepth = (b.pos.z - backZ) * zSign;
+    const depthTravel = endDepth - startDepth;
     if (
-      startDepth < r && endDepth >= -r && (endDepth >= startDepth || b.vel.z * zSign > 0) &&
-      Math.abs(b.pos.x) <= this.gw + r && b.pos.y >= -r && b.pos.y <= this.gh + r
+      startDepth < r && endDepth >= -r && depthTravel > 1e-8 &&
+      (endDepth >= startDepth || b.vel.z * zSign > 0)
     ) {
-      const incoming = b.vel.z * zSign;
-      b.pos.z = backZ - zSign * (r + 0.015);
-      if (incoming > 0) b.vel.z = -incoming * 0.14 * zSign;
-      b.vel.x *= 0.86;
-      b.vel.y *= 0.9;
-      _tmp.set(b.pos.x, b.pos.y, backZ);
-      _norm.set(0, 0, -zSign);
-      this.kickNearbyNodes(_tmp, _norm, Math.max(3, incoming * 0.5));
-      hit = true;
+      const tHit = THREE.MathUtils.clamp((-r - startDepth) / depthTravel, 0, 1);
+      const hitX = previousPos.x + (b.pos.x - previousPos.x) * tHit;
+      const hitY = previousPos.y + (b.pos.y - previousPos.y) * tHit;
+      if (Math.abs(hitX) <= this.gw + r && hitY >= -r && hitY <= this.gh + r) {
+        const incoming = b.vel.z * zSign;
+        if (incoming > 0) b.vel.z = -incoming * 0.14 * zSign;
+        b.vel.x *= 0.86;
+        b.vel.y *= 0.9;
+        const contactZ = backZ - zSign * (r + 0.015);
+        const remaining = dt * (1 - tHit);
+        b.pos.set(hitX + b.vel.x * remaining, hitY + b.vel.y * remaining, contactZ + b.vel.z * remaining);
+        _tmp.set(hitX, hitY, backZ);
+        _norm.set(0, 0, -zSign);
+        this.kickNearbyNodes(_tmp, _norm, Math.max(3, incoming * 0.5));
+        hit = true;
+      }
     }
 
     const depth = (b.pos.z - this.z0) * zSign;
@@ -310,7 +318,7 @@ export class GoalNet {
     const balls = Array.isArray(ballOrBalls) ? ballOrBalls : [ballOrBalls];
     const ballPaths = balls.map((ball) => {
       const previous = this.lastBallPositions.get(ball)?.clone() ?? ball.pos.clone();
-      const panelHit = this.resolveSoftGoalPanels(ball, previous);
+      const panelHit = this.resolveSoftGoalPanels(ball, previous, dt);
       const pathX = ball.pos.x - previous.x;
       const pathY = ball.pos.y - previous.y;
       const pathZ = ball.pos.z - previous.z;
@@ -324,7 +332,7 @@ export class GoalNet {
       const near = panelHit ||
         maxZ >= netMinZ && minZ <= netMaxZ &&
         minX <= this.gw + 4 && maxX >= -this.gw - 4 && minY <= this.gh + 4;
-      return { ball, previous, end: ball.pos.clone(), near, pathX, pathY, pathZ,
+      return { ball, previous, end: ball.pos.clone(), panelHit, near, pathX, pathY, pathZ,
         pathLenSq: pathX * pathX + pathY * pathY + pathZ * pathZ,
         pathMinY: Math.min(previous.y, ball.pos.y) - ball.radius - 1.5,
         pathMaxY: Math.max(previous.y, ball.pos.y) + ball.radius + 1.5 };
@@ -362,6 +370,7 @@ export class GoalNet {
     const maxStretch = Math.min(Math.max(this.gd * 0.9, 10), 18);
     const maxStretchSq = maxStretch * maxStretch;
     const ballsHitNet = new Set<BallState>();
+    for (const path of ballPaths) if (path.panelHit) ballsHitNet.add(path.ball);
     const sdt = dt / 2;
     for (let s = 0; s < 2; s++) {
       for (let i = 0; i < this.springs.length; i++) {
@@ -404,7 +413,7 @@ export class GoalNet {
         if (ballNear && s === 1) {
           for (const path of ballPaths) {
             const ball = path.ball;
-            if (!path.near || n.pos.y < path.pathMinY || n.pos.y > path.pathMaxY) continue;
+            if (ballsHitNet.has(ball) || !path.near || n.pos.y < path.pathMinY || n.pos.y > path.pathMaxY) continue;
             const minR = ball.radius + 0.55;
             const t = path.pathLenSq > 1e-8
               ? THREE.MathUtils.clamp(
@@ -423,17 +432,15 @@ export class GoalNet {
             if (d > 1e-4) _norm.copy(_delta).multiplyScalar(1 / d);
             else if (ball.vel.lengthSq() > 1e-6) _norm.copy(ball.vel).negate().normalize();
             else _norm.set(0, 0, this.z0 >= 0 ? -1 : 1);
+            const halfChord = path.pathLenSq > 1e-8
+              ? Math.sqrt(Math.max(0, minR * minR - dSq) / path.pathLenSq)
+              : 0;
+            const hitT = THREE.MathUtils.clamp(t - halfChord, 0, 1);
+            const hitX = path.previous.x + path.pathX * hitT;
+            const hitY = path.previous.y + path.pathY * hitT;
+            const hitZ = path.previous.z + path.pathZ * hitT;
             const pen = minR - d;
             n.pos.addScaledVector(_norm, pen * 0.58);
-            const endpointSq = n.pos.distanceToSquared(ball.pos);
-            if (t > 0.68 || endpointSq < minR * minR) {
-              const targetX = qx + _norm.x * (minR + 0.015);
-              const targetY = qy + _norm.y * (minR + 0.015);
-              const targetZ = qz + _norm.z * (minR + 0.015);
-              const pathMinY = Math.min(path.previous.y, path.end.y) - 0.35;
-              const pathMaxY = Math.max(path.previous.y, path.end.y) + 0.35;
-              ball.pos.set(targetX, THREE.MathUtils.clamp(targetY, pathMinY, pathMaxY), targetZ);
-            }
 
             const relX = ball.vel.x - n.vel.x;
             const relY = ball.vel.y - n.vel.y;
@@ -449,6 +456,12 @@ export class GoalNet {
               ball.vel.x -= tangentX * 0.22;
               ball.vel.y -= tangentY * 0.22;
               ball.vel.z -= tangentZ * 0.22;
+              const remaining = dt * (1 - hitT);
+              ball.pos.set(
+                hitX + _norm.x * (minR + 0.015) + ball.vel.x * remaining,
+                hitY + _norm.y * (minR + 0.015) + ball.vel.y * remaining,
+                hitZ + _norm.z * (minR + 0.015) + ball.vel.z * remaining,
+              );
             }
             ballsHitNet.add(ball);
           }
