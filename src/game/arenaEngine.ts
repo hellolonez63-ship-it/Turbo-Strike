@@ -3924,29 +3924,33 @@ export class ArenaEngine {
 
   private applyPrivateBallRotationTint(): void {
     const hueFor = (index: number) => ((index + this.privateExtraBallModelRotation) * 0.61803398875) % 1;
-    if (this.primaryBall && !this.primaryBall.customModel) {
-      this.primaryBall.defaultMesh.material.color.setHSL(hueFor(-1), 0.66, 0.78);
+    const tintModel = (root: THREE.Object3D, hue: number) => {
+      const tint = new THREE.Color().setHSL(hue, 0.96, 0.78);
+      root.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+          const color = (material as THREE.MeshStandardMaterial).color;
+          if (!color) continue;
+          let baseColor = material.userData.privateBallBaseColor as THREE.Color | undefined;
+          if (!baseColor) {
+            baseColor = color.clone();
+            material.userData.privateBallBaseColor = baseColor;
+          }
+          color.copy(baseColor).multiply(tint);
+        }
+      });
+    };
+    if (this.primaryBall) {
+      const hue = hueFor(-1);
+      if (this.primaryBall.customModel) tintModel(this.primaryBall.customModel, hue);
+      else this.primaryBall.defaultMesh.material.color.setHSL(hue, 0.9, 0.7);
     }
     for (let i = 0; i < this.privateExtraBalls.length; i++) {
       const ball = this.privateExtraBalls[i];
       const hue = hueFor(i);
-      const tint = new THREE.Color().setHSL(hue, 0.72, 0.78);
-      if (ball.state.customModel) {
-        ball.state.customModel.traverse((obj) => {
-          const mesh = obj as THREE.Mesh;
-          if (!mesh.isMesh) return;
-          for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-            if (!material.userData.privateBallOwnedMaterial) continue;
-            const baseColor = material.userData.privateBallBaseColor as THREE.Color | undefined;
-            const color = (material as THREE.MeshStandardMaterial).color;
-            if (!color) continue;
-            if (baseColor) color.copy(baseColor).multiply(tint);
-            else color.copy(tint);
-          }
-        });
-      } else {
-        ball.defaultMesh.material.color.setHSL(hue, 0.72, 0.62);
-      }
+      if (ball.state.customModel) tintModel(ball.state.customModel, hue);
+      else ball.defaultMesh.material.color.setHSL(hue, 0.9, 0.66);
     }
   }
 

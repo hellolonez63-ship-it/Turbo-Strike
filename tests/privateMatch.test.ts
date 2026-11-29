@@ -207,20 +207,27 @@ test('scoring with a private ball keeps the score presentation and replay on tha
   const engine = Object.create(ArenaEngine.prototype) as ArenaEngine & Record<string, unknown>;
   const scorerState = {
     radius: 3, pos: new THREE.Vector3(4, 8, -68), vel: new THREE.Vector3(0, 0, -42),
-    lastTouchTeam: 'blue', lastTouchName: 'BLUE AI', mesh: new THREE.Group(),
+    lastTouchTeam: 'blue', lastTouchName: 'BLUE AI', mesh: new THREE.Group(), customModel: null as THREE.Object3D | null,
   };
   const primaryDefaultMesh = new THREE.Mesh(new THREE.SphereGeometry(3), new THREE.MeshStandardMaterial({ color: 0xffffff }));
   const primary = { mesh: new THREE.Group(), defaultMesh: primaryDefaultMesh, pos: new THREE.Vector3(0, 3, 0), vel: new THREE.Vector3(), radius: 3 };
   const extraDefaultMesh = new THREE.Mesh(new THREE.SphereGeometry(3), new THREE.MeshStandardMaterial({ color: 0xffffff }));
   const extra = {
-    state: scorerState, defaultMesh: extraDefaultMesh, modelId: null, loadingModel: false, modelVersion: 1,
+    state: scorerState, defaultMesh: extraDefaultMesh, modelId: null as string | null, loadingModel: false, modelVersion: 1,
     scored: true, released: true, replayFrames: [{ t: 2, x: 4, y: 8, z: -68, qx: 0, qy: 0, qz: 0, qw: 1 }],
   };
+  const makeExtra = (color: number) => {
+    const defaultMesh = new THREE.Mesh(new THREE.SphereGeometry(3), new THREE.MeshStandardMaterial({ color }));
+    const mesh = new THREE.Group(); mesh.add(defaultMesh);
+    return { state: { mesh, customModel: null as THREE.Object3D | null }, defaultMesh, modelId: null as string | null, loadingModel: false, modelVersion: 1, scored: false, released: true, replayFrames: [] };
+  };
+  const otherExtras = [makeExtra(0x33ccff), makeExtra(0xffaa33)];
+  const activeExtras = [extra, ...otherExtras];
   const initialPrimaryTint = primaryDefaultMesh.material.color.getHexString();
-  const initialExtraTint = extraDefaultMesh.material.color.getHexString();
+  const initialExtraTints = activeExtras.map((ball) => ball.defaultMesh.material.color.getHexString());
   Object.assign(engine, {
-    arenaMode: 'normal', ball: scorerState, primaryBall: primary, activePrivateExtraBall: extra, privateExtraBalls: [extra], playElapsed: 2,
-    privateMatchSettings: { enabled: true, mode: 'normal', ballCount: 2, mutations: [] },
+    arenaMode: 'normal', ball: scorerState, primaryBall: primary, activePrivateExtraBall: extra, privateExtraBalls: activeExtras, playElapsed: 2,
+    privateMatchSettings: { enabled: true, mode: 'normal', ballCount: 4, mutations: [] },
     privateExtraBallModelRotation: 0, gocarDrivePool: [], gocarDriveInventory: [],
     scoreBlue: 0, scoreOrange: 0, mysteryMatch: null, goalCamFocus: new THREE.Vector3(),
     goalExploded: false, goalRollElapsed: 0, replayExplosionAt: null, ballReplayFrames: [],
@@ -233,7 +240,8 @@ test('scoring with a private ball keeps the score presentation and replay on tha
   assert.equal((engine as unknown as { privateExtraBallRotationPending: boolean }).privateExtraBallRotationPending, false);
   assert.equal((engine as unknown as { privateExtraBallModelRotation: number }).privateExtraBallModelRotation, 1);
   assert.notEqual(primaryDefaultMesh.material.color.getHexString(), initialPrimaryTint, 'primary ball tint should change immediately');
-  assert.notEqual(extraDefaultMesh.material.color.getHexString(), initialExtraTint, 'extra ball tint should change immediately');
+  assert.ok(activeExtras.every((ball, index) => ball.defaultMesh.material.color.getHexString() !== initialExtraTints[index]), 'every extra ball tint should change immediately');
+  assert.ok(activeExtras.every((ball) => ball.modelVersion === 2), 'every extra ball model should start rotating immediately');
   assert.equal((engine as unknown as { replayKph: number }).replayKph, Math.round(42 * 2.2));
   assert.deepEqual((engine as unknown as { goalCamFocus: THREE.Vector3 }).goalCamFocus.toArray(), scorerState.pos.toArray());
   assert.equal((engine as unknown as { ballReplayFrames: unknown[] }).ballReplayFrames.length, 1);
