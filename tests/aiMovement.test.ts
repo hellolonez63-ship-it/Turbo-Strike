@@ -30,6 +30,28 @@ function engine() {
   c.pos.set(0, 1.05, 35); e.cars = [c]; return { e, c };
 }
 
+test('a live match AI turns instead of reversing straight away from the ball', () => {
+  const e = Object.create(ArenaEngine.prototype) as any;
+  Object.assign(e, {
+    arenaMode: 'normal', gameMode: '1v1', aiDifficulty: 'normal', playElapsed: 1, tacticsFrameCounter: 0,
+    arena: { HALF_W: 100, HALF_L: 100, HEIGHT: 80, GOAL_H: 12, GOAL_HALF_W: 14 },
+    ball: { pos: new THREE.Vector3(0, 3, 0), vel: new THREE.Vector3(), radius: 3 },
+    aiPredBall: new THREE.Vector3(), aiPredVel: new THREE.Vector3(),
+    aiIncomingGoalX: { blue: null, orange: null }, aiIncomingGoalY: { blue: 2, orange: 2 },
+    mysteryMatch: null, assignedCarsBuf: new Set(), rolePoolBuf: [], botsBuf: [],
+    gridHead: new Int32Array(48 * 64).fill(-1), gridNext: new Int32Array(1).fill(-1),
+    gridCols: 48, gridRows: 64, carGridInvCell: 1 / 12,
+  });
+  const bot = e.createCar(1, 'o1', 'BOT', 'orange', false, 'apex_gt');
+  bot.pos.set(0, 1.05, -30);
+  bot.quat.identity(); // Faces away from the orange attack direction.
+  e.cars = [bot];
+  e.precomputeTactics();
+  const input = e.getAIInput(bot);
+  assert.ok(input.throttle < 0);
+  assert.ok(Math.abs(input.steer) > 0.5, 'the bot should turn while reversing, not back up in a straight line');
+});
+
 test('a lone AI teammate on a two-player team is assigned to attack and support the human', () => {
   const e = Object.create(ArenaEngine.prototype) as any;
   const human = { team: 'blue', isPlayer: true, pos: new THREE.Vector3(0, 1, 30), vel: new THREE.Vector3() };
