@@ -24,7 +24,17 @@ jobs:
         with:
           node-version: 22
       - name: Build and verify the pinned RocketSim runtime
-        run: bash scripts/build-rocketsim-wasm.sh
+        shell: bash
+        run: |
+          set +e
+          bash scripts/build-rocketsim-wasm.sh > "$RUNNER_TEMP/rocketsim-build.log" 2>&1
+          result=$?
+          cat "$RUNNER_TEMP/rocketsim-build.log"
+          if [[ $result -ne 0 ]]; then
+            detail="$(tail -n 18 "$RUNNER_TEMP/rocketsim-build.log" | tr '\\n' ' ' | cut -c1-3000)"
+            echo "::error title=RocketSim WASM build failed::$detail"
+            exit "$result"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: rocketsim-wasm
