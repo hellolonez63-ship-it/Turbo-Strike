@@ -1,5 +1,6 @@
 import { MenuShowroom } from './menuShowroom';
 import { GOAL_EXPLOSIONS, WHEEL_STYLES } from './garageCatalog';
+import { applyImpactAngularImpulse } from './ballPhysics';
 import { avoidTennisServeLane, predictAiIntercept, recoverAiMotion, tennisChaser, tennisCoverTarget } from './aiMovement';
 import { difficultyProfile, difficultyAimError, parseDifficulty, tuneAiControls, type AiDifficulty } from './difficulty';
 import * as THREE from 'three';
@@ -151,6 +152,7 @@ const _yAxis = new THREE.Vector3(0, 1, 0);
 const _carMat4 = new THREE.Matrix4();
 const _oneScale = new THREE.Vector3(1, 1, 1);
 const _hitNormalOut = new THREE.Vector3();
+const _ballVelBeforeHit = new THREE.Vector3();
 const _blueBodyColor = new THREE.Color(0x0088ff);
 const _orangeBodyColor = new THREE.Color(0xff6600);
 const _blueGlowColor = new THREE.Color(0x55eeff);
@@ -6559,6 +6561,7 @@ export class ArenaEngine {
             substepPushes++;
           }
 
+          _ballVelBeforeHit.copy(this.ball.vel);
           const vn = _v0.subVectors(this.ball.vel, car.vel).dot(normal);
           const botThrottled =
             !car.isPlayer &&
@@ -6643,42 +6646,14 @@ export class ArenaEngine {
             if (this.ball.vel.length() > cap) this.ball.vel.setLength(cap);
             car.vel.addScaledVector(normal, -Math.min(22, bounce * (isTower ? 0.008 : 0.06)));
 
-            // Soccer-style impact spin: natural forward roll / topspin on drives, light backspin on chips, curler sidespin on off-center slices
-            const shotXZ = Math.hypot(this.ball.vel.x, this.ball.vel.z);
-            if (shotXZ > 0.25) {
-              const rx = this.ball.vel.z / rBall;
-              const rz = -this.ball.vel.x / rBall;
-              const isGroundedDrive = this.ball.pos.y <= rBall * 1.65 && this.ball.vel.y < 14;
-              if (isGroundedDrive) {
-                const topBoost = normal.y < 0.25 ? 1.12 : 0.92;
-                this.ball.angVel.x = THREE.MathUtils.lerp(this.ball.angVel.x, rx * topBoost, 0.72);
-                this.ball.angVel.z = THREE.MathUtils.lerp(this.ball.angVel.z, rz * topBoost, 0.72);
-              } else if (normal.y < -0.1) {
-                // Downward/over-center volley -> crisp topspin
-                const topAmt = Math.min(1.25, 0.75 + -normal.y * 0.7);
-                this.ball.angVel.x = THREE.MathUtils.lerp(this.ball.angVel.x, rx * topAmt, 0.55);
-                this.ball.angVel.z = THREE.MathUtils.lerp(this.ball.angVel.z, rz * topAmt, 0.55);
-              } else if (normal.y > 0.38 && this.ball.vel.y >= 14) {
-                // Lofted undercut/chip -> subtle realistic backspin
-                const backScale = Math.min(0.32, (normal.y - 0.35) * 0.55);
-                const dirX = rx / (shotXZ / rBall);
-                const dirZ = rz / (shotXZ / rBall);
-                const backW = Math.min(8.5, 2.5 + shotXZ * backScale * 0.2);
-                this.ball.angVel.x = THREE.MathUtils.lerp(this.ball.angVel.x, -dirX * backW, 0.48);
-                this.ball.angVel.z = THREE.MathUtils.lerp(this.ball.angVel.z, -dirZ * backW, 0.48);
-              } else {
-                this.ball.angVel.x = THREE.MathUtils.lerp(this.ball.angVel.x, rx * 0.65, 0.42);
-                this.ball.angVel.z = THREE.MathUtils.lerp(this.ball.angVel.z, rz * 0.65, 0.42);
-              }
-            }
-            const aimOffCurl = (_v1.z * normal.x - _v1.x * normal.z) * Math.min(12, 3.5 + carSpd * 0.24);
-            const sliceVelCurl =
-              (((car.vel.z - this.ball.vel.z) * normal.x - (car.vel.x - this.ball.vel.x) * normal.z) * 0.22) / rBall;
-            const maxCurl = superfast || isTower ? 24 : 15;
-            this.ball.angVel.y = THREE.MathUtils.clamp(
-              this.ball.angVel.y * 0.45 + aimOffCurl + sliceVelCurl,
-              -maxCurl,
-              maxCurl,
+            // Spin comes from the impact impulse's lever arm, not a preset spin per shot type.
+            // Centered hits add little spin; off-center/slicing hits create the corresponding torque.
+            applyImpactAngularImpulse(
+              this.ball.angVel,
+              normal,
+              _ballVelBeforeHit,
+              this.ball.vel,
+              rBall,
             );
             if (car.flipTimer > 0) {
               this.ball.angVel.addScaledVector(car.flipAxis, 4.5);
