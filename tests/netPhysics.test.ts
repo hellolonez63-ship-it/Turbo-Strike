@@ -79,6 +79,19 @@ test('standard and tower hoop nets physically absorb swept swishes instead of on
   exerciseHoopNet(true);
 });
 
+test('soccar net resolves a swept back-wall impact at contact instead of snapping to the wall plane', () => {
+  const scene = new THREE.Scene();
+  const net = new GoalNet(scene, makeArena(12), 1, 0x38bdf8);
+  const ball = ballAt(0, 6, 90, 0, 0, 360);
+  net.step(1 / 60, ball, []);
+  ball.pos.z = 96;
+  net.step(1 / 60, ball, []);
+  assert.ok(ball.vel.z < 0, 'the net should return an incoming ball toward the court');
+  assert.ok(ball.pos.z < 91, `the rebound should travel through the remaining frame, got ${ball.pos.z}`);
+  assert.ok(Number.isFinite(ball.pos.z));
+  net.dispose();
+});
+
 test('soccar nets collide with and deform for every active ball in the frame', () => {
   const scene = new THREE.Scene();
   const net = new GoalNet(scene, makeArena(12), 1, 0x38bdf8);
@@ -94,6 +107,25 @@ test('soccar nets collide with and deform for every active ball in the frame', (
   }
   net.dispose();
   assert.equal(scene.children.length, 0);
+});
+
+test('fast hoop-net collisions resolve once and integrate the rebound without a position teleport', () => {
+  const scene = new THREE.Scene();
+  const rimR = 9.5, rimY = 14.5, rimZ = 70, netH = 7.4;
+  const net = new HoopsNetSystem(scene, {
+    rimR, rimZAbs: rimZ, rimYBase: rimY, stepY: 30, count: 1, isTower: false, netH,
+  }, new THREE.Texture());
+  const t = 0.5;
+  const shellR = rimR * (0.95 * (1 - t) + 0.54 * t - 0.1 * Math.sin(t * Math.PI));
+  const y = rimY - netH * t;
+  const ball = ballAt(shellR + 8, y, rimZ, -600, 0, 0, 2);
+  net.step(1 / 60, ball, []);
+  const sweptEndX = ball.pos.x - 10;
+  ball.pos.x = sweptEndX;
+  net.step(1 / 60, ball, []);
+  assert.ok(Math.abs(ball.pos.x - sweptEndX) < 3.5, `net collision correction teleported ${Math.abs(ball.pos.x - sweptEndX).toFixed(2)} units`);
+  assert.ok(Number.isFinite(ball.pos.x) && Number.isFinite(ball.vel.x));
+  net.dispose();
 });
 
 test('hoop net keeps independent ball paths and prevents upward position snaps', () => {

@@ -480,6 +480,7 @@ export class HoopsNetSystem {
         if (ballNear && sub === 1) {
           for (const path of pathsForHoop) {
             const ball = path.ball;
+            if (ballsInNet.has(ball)) continue;
             const ballColR = ball.radius + 0.55;
             const ballColRSq = ballColR * ballColR;
             for (let i = 0; i < nodeCount; i++) {
@@ -502,6 +503,13 @@ export class HoopsNetSystem {
               if (d > 1e-5) _ballNormal.copy(_delta).multiplyScalar(1 / d);
               else if (ball.vel.lengthSq() > 1e-6) _ballNormal.copy(ball.vel).negate().normalize();
               else _ballNormal.set(0, 1, 0);
+              const halfChord = path.pathLenSq > 1e-8
+                ? Math.sqrt(Math.max(0, ballColRSq - dSq) / path.pathLenSq)
+                : 0;
+              const hitT = THREE.MathUtils.clamp(t - halfChord, 0, 1);
+              const hitX = path.previous.x + path.pathX * hitT;
+              const hitY = path.previous.y + path.pathY * hitT;
+              const hitZ = path.previous.z + path.pathZ * hitT;
               const pen = ballColR - d;
               pos[o] -= _ballNormal.x * pen * 0.72;
               pos[o + 1] -= _ballNormal.y * pen * 0.72;
@@ -509,20 +517,6 @@ export class HoopsNetSystem {
               pos[o] += ball.vel.x * sdt * 0.18;
               pos[o + 1] += ball.vel.y * sdt * 0.16;
               pos[o + 2] += ball.vel.z * sdt * 0.18;
-
-              const endDx = ball.pos.x - pos[o];
-              const endDy = ball.pos.y - pos[o + 1];
-              const endDz = ball.pos.z - pos[o + 2];
-              if (t > 0.66 || endDx * endDx + endDy * endDy + endDz * endDz < ballColRSq) {
-                const targetX = qx + _ballNormal.x * (ballColR + 0.015);
-                const targetY = qy + _ballNormal.y * (ballColR + 0.015);
-                const targetZ = qz + _ballNormal.z * (ballColR + 0.015);
-                // Keep corrections on the ball's swept segment to avoid the upward snap
-                // that occurs when another frame's path or a distant cloth node is reused.
-                const minY = Math.min(path.previous.y, path.end.y) - 0.35;
-                const maxY = Math.max(path.previous.y, path.end.y) + 0.35;
-                ball.pos.set(targetX, THREE.MathUtils.clamp(targetY, minY, maxY), targetZ);
-              }
 
               const relX = ball.vel.x - vel[o];
               const relY = ball.vel.y - vel[o + 1];
@@ -540,6 +534,20 @@ export class HoopsNetSystem {
                 ball.vel.x -= tangentX * 0.24;
                 ball.vel.y -= tangentY * 0.24;
                 ball.vel.z -= tangentZ * 0.24;
+                // Resolve at first contact and carry the rebound through the remaining
+                // frame, rather than snapping a fast ball back to its closest point.
+                const remaining = dt * (1 - hitT);
+                const minY = Math.min(path.previous.y, path.end.y) - 0.35;
+                const maxY = Math.max(path.previous.y, path.end.y) + 0.35;
+                ball.pos.set(
+                  hitX + _ballNormal.x * (ballColR + 0.015) + ball.vel.x * remaining,
+                  THREE.MathUtils.clamp(
+                    hitY + _ballNormal.y * (ballColR + 0.015) + ball.vel.y * remaining,
+                    minY,
+                    maxY,
+                  ),
+                  hitZ + _ballNormal.z * (ballColR + 0.015) + ball.vel.z * remaining,
+                );
               }
               ballsInNet.add(ball);
             }
