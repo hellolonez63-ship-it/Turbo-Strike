@@ -126,29 +126,36 @@ test('configured GoCar multiball count is used instead of random counts', () => 
   assert.equal(count(), 25);
 });
 
-test('private extras can replace their fallback visual with a Google Drive template', async () => {
+test('private multiballs assign distinct Drive models across the full loaded pool', async () => {
   const engine = Object.create(ArenaEngine.prototype) as ArenaEngine & Record<string, unknown>;
-  const mesh = new THREE.Group();
   const fallbackGeometry = new THREE.SphereGeometry(3);
-  mesh.add(new THREE.Mesh(fallbackGeometry, new THREE.MeshBasicMaterial()));
-  const ball = {
-    mesh, defaultMesh: mesh.children[0] as THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial>,
-    state: { customModel: null as THREE.Group | null }, modelId: null, loadingModel: false, modelVersion: 1, scored: false, pinsKnocked: 0,
-    lastTouchTeam: null, pos: new THREE.Vector3(), prevPos: new THREE.Vector3(), vel: new THREE.Vector3(),
-    angVel: new THREE.Vector3(), radius: 3, spinAxis: new THREE.Vector3(0, 1, 0), spinSpeed: 0,
+  const makeBall = () => {
+    const mesh = new THREE.Group();
+    const defaultMesh = new THREE.Mesh(fallbackGeometry, new THREE.MeshStandardMaterial());
+    mesh.add(defaultMesh);
+    const pos = new THREE.Vector3();
+    const vel = new THREE.Vector3();
+    const state = { pos, vel, lastTouchTeam: null, lastTouchName: 'STRIKER', mesh, customModel: null as THREE.Group | null };
+    return {
+      mesh, defaultMesh, state, modelId: null as string | null, loadingModel: false, modelVersion: 1,
+      scored: false, released: false, pinsKnocked: 0, lastTouchTeam: null,
+      pos, prevPos: new THREE.Vector3(), vel, angVel: new THREE.Vector3(), radius: 3,
+      spinAxis: new THREE.Vector3(0, 1, 0), spinSpeed: 0,
+    };
   };
+  const balls = Array.from({ length: 5 }, makeBall);
   const template = new THREE.Group(); template.add(new THREE.Mesh(new THREE.SphereGeometry(1), new THREE.MeshBasicMaterial()));
   Object.assign(engine, {
-    disposed: false, privateMatchSettings: { enabled: true, mode: 'normal', ballCount: 2, mutations: [] },
-    ball: { defaultMesh: { geometry: fallbackGeometry } }, privateExtraBalls: [ball],
-    gocarDrivePool: [{ id: 'drive-model', folderName: 'ball' }],
-    gocarDriveInventory: [], getOrBuildDriveTemplate: async () => ({ root: template, label: 'Drive Model' }),
+    disposed: false, arenaMode: 'normal', privateMatchSettings: { enabled: true, mode: 'normal', ballCount: 6, mutations: [] },
+    ball: { defaultMesh: { geometry: fallbackGeometry } }, privateExtraBalls: balls,
+    gocarDrivePool: Array.from({ length: 6 }, (_, i) => ({ id: `drive-model-${i}`, folderName: `ball-${i}` })),
+    gocarDriveInventory: [], getOrBuildDriveTemplate: async (picked: { id: string }) => ({ root: template, label: picked.id }),
     disposeObject3D: () => undefined,
   });
-  const assign = (engine as unknown as { assignPrivateExtraBallModel: (b: typeof ball) => Promise<void> }).assignPrivateExtraBallModel.bind(engine);
-  await assign(ball);
-  assert.equal(ball.modelId, 'drive-model');
-  assert.equal(ball.mesh.children[0].userData.sharedTemplate, true);
+  const assign = (engine as unknown as { assignPrivateExtraBallModel: (b: typeof balls[number]) => Promise<void> }).assignPrivateExtraBallModel.bind(engine);
+  for (const ball of balls) await assign(ball);
+  assert.deepEqual(balls.map((ball) => ball.modelId), ['drive-model-1', 'drive-model-2', 'drive-model-3', 'drive-model-4', 'drive-model-5']);
+  assert.ok(balls.every((ball) => ball.mesh.children[0].userData.sharedTemplate === true));
 });
 
 test('private multiballs wait in the center and burst outward on first car contact', () => {
@@ -194,6 +201,61 @@ test('scoring with a private ball keeps the score presentation and replay on tha
   assert.equal((engine as unknown as { replayKph: number }).replayKph, Math.round(42 * 2.2));
   assert.deepEqual((engine as unknown as { goalCamFocus: THREE.Vector3 }).goalCamFocus.toArray(), scorerState.pos.toArray());
   assert.equal((engine as unknown as { ballReplayFrames: unknown[] }).ballReplayFrames.length, 1);
+});
+
+test('rally kickoff clears stale private-ball motion before the next countdown', () => {
+  const engine = Object.create(ArenaEngine.prototype) as ArenaEngine & Record<string, unknown>;
+  const mesh = new THREE.Group();
+  const sphere = new THREE.Mesh(new THREE.SphereGeometry(3), new THREE.MeshStandardMaterial());
+  mesh.add(sphere);
+  const shadowRing = new THREE.Mesh(new THREE.RingGeometry(2, 3), new THREE.MeshBasicMaterial({ transparent: true }));
+  const pos = new THREE.Vector3(30, 15, -25), vel = new THREE.Vector3(20, 8, -12);
+  const state = { mesh, pos, vel, angVel: new THREE.Vector3(), radius: 3, lastTouchTeam: 'blue', lastTouchName: 'AI' };
+  const extra = {
+    state, mesh, defaultMesh: sphere, shadowRing, modelId: null, loadingModel: false, modelVersion: 1,
+    scored: true, released: true, pinsKnocked: 4, lastTouchTeam: 'blue', replayFrames: [{ t: 1 }],
+    pos, prevPos: new THREE.Vector3(), vel, angVel: state.angVel, radius: 3,
+    spinAxis: new THREE.Vector3(0, 1, 0), spinSpeed: 3,
+  };
+  Object.assign(engine, {
+    arenaMode: 'normal', ball: { pos: new THREE.Vector3(0, 3, 0) },
+    privateMatchSettings: { enabled: true, ballCount: 2 }, privateExtraBalls: [extra],
+    privateBallInstances: [mesh], arena: { HALF_W: 50, HALF_L: 70 },
+    privateBallRadius: () => 3, syncPrivateBallInstances: () => undefined,
+  });
+  const reset = (engine as unknown as { resetPrivateExtraBalls: () => void }).resetPrivateExtraBalls.bind(engine);
+  reset();
+  assert.equal(extra.scored, false);
+  assert.equal(extra.released, false);
+  assert.equal(extra.pinsKnocked, 0);
+  assert.equal(extra.replayFrames.length, 0);
+  assert.equal(extra.vel.length(), 0);
+  assert.ok(extra.pos.distanceTo(new THREE.Vector3(0, 3, 0)) < 1);
+});
+
+test('all multiball visuals remain visible through a goal celebration', () => {
+  const engine = Object.create(ArenaEngine.prototype) as ArenaEngine & Record<string, unknown>;
+  const createExtra = (scored = false) => {
+    const mesh = new THREE.Group();
+    const stateMesh = new THREE.Group();
+    const shadowRing = new THREE.Mesh(new THREE.RingGeometry(2, 3), new THREE.MeshBasicMaterial({ transparent: true }));
+    return {
+      state: { mesh: stateMesh, pos: new THREE.Vector3(), lastTouchTeam: null },
+      mesh, shadowRing, scored, released: true, radius: 3,
+      pos: new THREE.Vector3(), vel: new THREE.Vector3(), replayFrames: [],
+    };
+  };
+  const extras = [createExtra(true), createExtra(false)];
+  const primary = { mesh: new THREE.Group(), pos: new THREE.Vector3(), vel: new THREE.Vector3(), radius: 3 };
+  Object.assign(engine, {
+    arenaMode: 'normal', phase: 'goal', privateMatchSettings: { enabled: true, ballCount: 3 },
+    privateExtraBalls: extras, privateBallInstances: extras.map((ball) => ball.mesh),
+    goalBallForCelebration: null, primaryBall: primary, ball: primary,
+  });
+  const sync = (engine as unknown as { syncPrivateBallInstances: () => void }).syncPrivateBallInstances.bind(engine);
+  sync();
+  assert.ok(extras.every((ball) => ball.mesh.visible && ball.shadowRing.visible));
+  assert.equal(primary.mesh.visible, true);
 });
 
 test('a private volley ball awards a normal point on the opposing side', () => {
