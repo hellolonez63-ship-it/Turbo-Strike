@@ -1597,7 +1597,7 @@ export class ArenaEngine {
     excludeId: string | null,
     avoidUsedIds: Set<string>,
   ): Promise<DrivePickedBall | null> {
-    const pool = this.privateMatchSettings?.enabled && this.isGocarMode() ? this.gocarDrivePool.slice(0, 3) : this.gocarDrivePool;
+    const pool = this.gocarDrivePool;
     const inventory = this.gocarDriveInventory;
     const token = this.gocarDriveToken;
 
@@ -1832,7 +1832,7 @@ export class ArenaEngine {
     if (!this.isGocarMode() || this.gocarContestants.length === 0) return;
     this.syncGocarPlayerBallFromMain();
     const seq = ++this.gocarDriveSeq;
-    const pool = this.privateMatchSettings?.enabled ? this.gocarDrivePool.slice(0, 3) : this.gocarDrivePool;
+    const pool = this.gocarDrivePool;
     const inventory = this.gocarDriveInventory;
     const token = this.gocarDriveToken;
     if (pool.length === 0 && inventory.length === 0) return;
@@ -3876,7 +3876,6 @@ export class ArenaEngine {
     const goalBall = this.goalBallForCelebration;
     const primary = this.primaryBall;
     if (!goalBall || !primary || goalBall === primary) return callback();
-    primary.mesh.visible = false;
     goalBall.mesh.visible = true;
     try { return this.withBallState(goalBall, callback); }
     finally {
@@ -3902,6 +3901,21 @@ export class ArenaEngine {
     return nearest;
   }
 
+  private netBallStates(): BallState[] {
+    const scorer = this.goalBallForCelebration ?? this.ball;
+    const balls = [scorer];
+    if (this.privateMatchSettings?.enabled && !this.isGocarMode()) {
+      const count = Math.min(this.privateExtraBalls.length, this.privateMatchSettings.ballCount - 1);
+      for (let i = 0; i < count; i++) {
+        const extra = this.privateExtraBalls[i];
+        if (extra.state !== scorer && (extra.released && !extra.scored || extra.state === this.goalBallForCelebration)) {
+          balls.push(extra.state);
+        }
+      }
+    }
+    return balls;
+  }
+
   private syncPrivateBallInstances(): void {
     const instances = this.privateBallInstances;
     if (!instances) return;
@@ -3910,9 +3924,7 @@ export class ArenaEngine {
       const ball = this.privateExtraBalls[i];
       const mesh = instances[i];
       const celebrating = this.phase === 'goal' || this.phase === 'replay';
-      mesh.visible = i < active && (celebrating
-        ? ball.state === this.goalBallForCelebration
-        : !ball.scored || ball.state === this.goalBallForCelebration);
+      mesh.visible = i < active && (!ball.scored || ball.state === this.goalBallForCelebration || celebrating);
       if (i >= active) continue;
       mesh.position.copy(ball.pos);
       mesh.quaternion.copy(ball.state.mesh.quaternion);
@@ -3933,9 +3945,9 @@ export class ArenaEngine {
     const alive = () => !this.disposed && ball.modelVersion === version && this.privateExtraBalls.includes(ball);
     ball.loadingModel = true;
     try {
-      const pool = this.gocarDrivePool.slice(0, 3);
+      const pool = this.gocarDrivePool;
       const picked = pool.length
-        ? pool[(this.privateExtraBalls.indexOf(ball) + version) % pool.length]
+        ? pool[(index + 1) % pool.length]
         : await this.pickNextDriveBallCandidate(ball.modelId, new Set());
       if (!picked || !alive()) return;
       const template = await this.getOrBuildDriveTemplate(picked);
@@ -6960,12 +6972,10 @@ export class ArenaEngine {
     this.goalBallForCelebration = null;
     if (isBatSport(this.arenaMode)) {
       this.resetBatSportsRally(stayMenu);
-      this.resetPrivateExtraBalls();
       return;
     }
     if (isSportsMode(this.arenaMode)) {
       this.resetSportsRally(stayMenu);
-      this.resetPrivateExtraBalls();
       return;
     }
     this.mysteryMatch?.kickoff();
@@ -7270,7 +7280,7 @@ export class ArenaEngine {
     if (!alive()) return;
     participant.loadingModel = true;
     try {
-      const modelPool = this.privateMatchSettings?.enabled ? this.gocarDrivePool.slice(0, 3) : this.gocarDrivePool;
+      const modelPool = this.gocarDrivePool;
       const picked = modelPool.length ? modelPool[(participant.index + version) % modelPool.length] : await this.pickNextDriveBallCandidate(participant.modelId, new Set());
       if (!picked || !alive()) return;
       const template = await this.getOrBuildDriveTemplate(picked);
@@ -7339,6 +7349,7 @@ export class ArenaEngine {
     }
     this.ball.mesh.position.copy(this.ball.pos);
     this.ball.shadowRing.position.set(this.ball.pos.x, 0.09, this.ball.pos.z);
+    this.resetPrivateExtraBalls();
     this.syncCarInstances(); this.phase = stayMenu ? 'menu' : 'countdown'; this.phaseTimer = 2; this.lastCountdownInt = 3;
     if (stayMenu) this.matchRunning = false;
     this.emitHudSnapshot(true);
@@ -7515,7 +7526,7 @@ export class ArenaEngine {
     if (!alive()) return;
     rival.loadingModel = true;
     try {
-      const modelPool = this.privateMatchSettings?.enabled ? this.gocarDrivePool.slice(0, 3) : this.gocarDrivePool;
+      const modelPool = this.gocarDrivePool;
       const picked = modelPool.length
         ? modelPool[(rival.index + roll) % modelPool.length]
         : await this.pickNextDriveBallCandidate(rival.modelId, new Set());
@@ -7683,6 +7694,7 @@ export class ArenaEngine {
     this.ball.mesh.position.copy(this.ball.pos);
     this.ball.shadowRing.position.set(this.ball.pos.x, 0.09, this.ball.pos.z);
     this.ball.shadowRing.scale.setScalar(1); this.ball.shadowRing.material.opacity = 0.5;
+    this.resetPrivateExtraBalls();
     this.syncCarInstances();
     this.phase = stayMenu ? 'menu' : 'countdown';
     this.phaseTimer = 2.6; this.lastCountdownInt = 4;
@@ -10145,9 +10157,10 @@ export class ArenaEngine {
     }
 
     if (this.phase === 'play') this.updatePrivateExtraBalls(simDt);
-    this.blueNet?.step(simDt, this.ball, this.cars);
-    this.orangeNet?.step(simDt, this.ball, this.cars);
-    this.hoopsNet?.step(simDt, this.ball, this.cars);
+    const netBalls = this.netBallStates();
+    this.blueNet?.step(simDt, netBalls, this.cars);
+    this.orangeNet?.step(simDt, netBalls, this.cars);
+    this.hoopsNet?.step(simDt, netBalls, this.cars);
     this.updateEffects(simDt);
     this.updateCamera(rawDt);
     this.updatePadsAndToasts(rawDt);
