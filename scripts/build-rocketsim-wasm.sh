@@ -19,9 +19,9 @@ if [[ ! -d "$BUILD_DIR/source/.git" ]]; then
 fi
 git -C "$BUILD_DIR/source" fetch --depth 1 origin "$ROCKETSIM_COMMIT"
 git -C "$BUILD_DIR/source" checkout --detach "$ROCKETSIM_COMMIT"
-rustup target add wasm32-unknown-unknown
+rustup target add --toolchain nightly wasm32-unknown-unknown
 
-CARGO_TARGET_DIR="$BUILD_DIR/target" cargo build \
+CARGO_TARGET_DIR="$BUILD_DIR/target" cargo +nightly build \
   --manifest-path "$BUILD_DIR/source/Cargo.toml" \
   --package rocketsim_wasm \
   --release \
