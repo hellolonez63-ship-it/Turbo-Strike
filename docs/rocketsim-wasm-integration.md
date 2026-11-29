@@ -1,10 +1,12 @@
 # RocketSim WASM integration plan
 
-## Runtime choice
+## Target runtime and current blocker
 
-Turbo Strike uses the Rust v3 RocketSim core behind a small C-ABI WebAssembly bridge. The pinned bridge is `ArchiveContainer/RLSimRust_EDIT` at commit `51973dc1ad86308bb65f40d476e5435446868819`; its physics core is based on `ZealanL/RocketSim` v0.3.5. The upstream core is used for authoritative car, ball, wheel-contact, and arena stepping. Turbo Strike remains responsible for visuals, input acquisition, AI decisions, scoring, replay presentation, and mode UI.
+The target remains a multi-car RocketSim world behind a browser WASM boundary. Turbo Strike must stay responsible for visuals, input acquisition, AI decisions, scoring, replay presentation, and mode UI, while RocketSim owns authoritative car, ball, wheel-contact, and arena stepping.
 
-The engine source is fetched into a temporary build directory and is not checked into this repository. Only the generated `.wasm` runtime is intended to ship. No C++ source or prebuilt collision-mesh files are added. Arena collision triangles will be generated at runtime from the selected Turbo Strike arena and serialized in memory in RocketSim's documented CMF byte layout.
+A build spike against the Rust C-ABI bridge at `ArchiveContainer/RLSimRust_EDIT` commit `51973dc1ad86308bb65f40d476e5435446868819` failed in GitHub Actions: its RocketSim fork did not compile against the dependencies resolved by its manifest (43 Rust compiler errors, including incompatible `glam` APIs and collision-flag types). That bridge is **not** a viable runtime yet and no WASM binary has been enabled or shipped. The failing build workflow was removed rather than leaving a red, misleading CI check.
+
+The repository constraints still rule out adding C++ source or prebuilt collision-mesh files. The viable next path is to validate a maintained RocketSim source baseline, compile it to WASM outside the repository, and supply procedural arena triangles at runtime. Only a verified WASM artifact and the TypeScript bridge should ship.
 
 ## Integration invariants
 
