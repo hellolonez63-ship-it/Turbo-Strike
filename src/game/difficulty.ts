@@ -11,9 +11,9 @@ export interface DifficultyProfile {
 }
 export const DIFFICULTIES: Record<AiDifficulty, Readonly<DifficultyProfile>> = {
   easy: { label: 'Easy', description: 'Forgiving bots · slower pursuit, wider aim and timing errors', control: 0.7, movement: 0.72, boostDuty: 0.35, jumpDuty: 0.65, aimError: 7, anticipation: 0.65, replan: 1.8, golfSkill: 0.65, bowlingSpread: 0.19, baseballTiming: 39, baseballSpread: 11, baseballAim: 0.7 },
-  normal: { label: 'Normal', description: 'Original AI behavior · balanced challenge', control: 1, movement: 1, boostDuty: 1, jumpDuty: 1, aimError: 0, anticipation: 1, replan: 1, golfSkill: 1, bowlingSpread: 0.085, baseballTiming: 43, baseballSpread: 8, baseballAim: 0.38 },
-  hard: { label: 'Hard', description: 'Sharper controls · faster coverage and more accurate sports rivals', control: 1.12, movement: 1.15, boostDuty: 1, jumpDuty: 1, aimError: 0, anticipation: 1.05, replan: 0.7, golfSkill: 1.15, bowlingSpread: 0.045, baseballTiming: 47, baseballSpread: 5, baseballAim: 0.22 },
-  expert: { label: 'Expert', description: 'Quick planning · strongest coverage, precision and batting timing', control: 1.25, movement: 1.28, boostDuty: 1, jumpDuty: 1, aimError: 0, anticipation: 1.1, replan: 0.45, golfSkill: 1.3, bowlingSpread: 0.018, baseballTiming: 49, baseballSpread: 2, baseballAim: 0.09 },
+  normal: { label: 'Normal', description: 'Balanced bots · predictive interceptions and coordinated support', control: 1, movement: 1, boostDuty: 1, jumpDuty: 1, aimError: 0, anticipation: 1, replan: 1, golfSkill: 1, bowlingSpread: 0.085, baseballTiming: 43, baseballSpread: 8, baseballAim: 0.38 },
+  hard: { label: 'Hard', description: 'Sharper interception reads · faster coverage and more accurate sports rivals', control: 1.16, movement: 1.28, boostDuty: 1, jumpDuty: 1, aimError: 0, anticipation: 1.2, replan: 0.65, golfSkill: 1.2, bowlingSpread: 0.04, baseballTiming: 48, baseballSpread: 4, baseballAim: 0.18 },
+  expert: { label: 'Expert', description: 'Earlier reads · faster challenges, stronger coverage and near-perfect sports rivals', control: 1.3, movement: 1.5, boostDuty: 1, jumpDuty: 1, aimError: 0, anticipation: 1.35, replan: 0.4, golfSkill: 1.4, bowlingSpread: 0.012, baseballTiming: 50, baseballSpread: 1, baseballAim: 0.06 },
 };
 export function parseDifficulty(value: unknown): AiDifficulty {
   return typeof value === 'string' && DIFFICULTY_ORDER.includes(value as AiDifficulty) ? value as AiDifficulty : 'normal';

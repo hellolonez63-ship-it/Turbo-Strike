@@ -1,13 +1,25 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { avoidTennisServeLane, driveToTarget, recoverAiMotion, tennisChaser, tennisCoverTarget } from '../src/game/aiMovement';
+import { avoidTennisServeLane, driveToTarget, predictAiIntercept, recoverAiMotion, tennisChaser, tennisCoverTarget } from '../src/game/aiMovement';
 import { ArenaEngine } from '../src/game/arenaEngine';
 import { BaseballContestant, baseballFieldX } from '../src/game/batSports';
 import { difficultyProfile } from '../src/game/difficulty';
 import type { CarInput } from '../src/game/types';
 
 const idle = (): CarInput => ({ throttle: 0, steer: 0, boost: false, jump: false, drift: false });
+test('challenger AI extends its ball read to its arrival time and respects arena bounds', () => {
+  const predicted = new THREE.Vector3(0, 12, 48);
+  const velocity = new THREE.Vector3(12, 0, 20);
+  const out = new THREE.Vector3();
+  const result = predictAiIntercept(predicted, velocity, new THREE.Vector3(), 24, 17.5, 1.2,
+    { minX: -2, maxX: 2, minY: 3, maxY: 40, minZ: -50, maxZ: 60 }, out);
+  assert.equal(result, out);
+  assert.equal(out.x, 2);
+  assert.equal(out.z, 60);
+  assert.ok(out.y < predicted.y, 'the read should account for gravity while the car drives in');
+});
+
 function engine() {
   const e = Object.create(ArenaEngine.prototype) as any;
   Object.assign(e, { arenaMode: 'volleycar', aiDifficulty: 'normal', playElapsed: 0, aiMovementInput: idle(), difficultyInput: idle(),
@@ -17,6 +29,23 @@ function engine() {
   const c = e.createCar(1, 'bot', 'BOT', 'orange', false, 'apex_gt');
   c.pos.set(0, 1.05, 35); e.cars = [c]; return { e, c };
 }
+
+test('a lone AI teammate on a two-player team is assigned to attack and support the human', () => {
+  const e = Object.create(ArenaEngine.prototype) as any;
+  const human = { team: 'blue', isPlayer: true, pos: new THREE.Vector3(0, 1, 30), vel: new THREE.Vector3() };
+  const teammate: any = { team: 'blue', isPlayer: false, pos: new THREE.Vector3(8, 1, 20), vel: new THREE.Vector3() };
+  Object.assign(e, {
+    arenaMode: 'normal', arena: { HALF_W: 42, HALF_L: 68, HEIGHT: 40, GOAL_HALF_W: 12 },
+    ball: { pos: new THREE.Vector3(0, 4, 0), vel: new THREE.Vector3(0, 0, -16), radius: 3 },
+    aiPredBall: new THREE.Vector3(), aiPredVel: new THREE.Vector3(),
+    aiIncomingGoalX: { blue: null, orange: null }, aiIncomingGoalY: { blue: 2, orange: 2 },
+    tacticsFrameCounter: 0, cars: [human, teammate], mysteryMatch: null,
+    assignedCarsBuf: new Set(), rolePoolBuf: [], botsBuf: [],
+  });
+  e.precomputeTactics();
+  assert.equal(teammate.aiRole, 'striker');
+  assert.equal(teammate.aiChallengeBall, true);
+});
 
 test('actual car physics closes distance to off-axis, behind and mirrored court targets', () => {
   for (const level of ['easy', 'normal', 'hard', 'expert']) for (const [x, z] of [[24, 50], [-24, 50], [26, 15], [-26, 15], [0, 58], [0, -20]]) {
