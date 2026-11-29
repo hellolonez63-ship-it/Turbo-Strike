@@ -19,7 +19,7 @@ git -C "$SOURCE_DIR" fetch --depth 1 origin "$ROCKETSIM_COMMIT"
 git -C "$SOURCE_DIR" checkout --detach "$ROCKETSIM_COMMIT"
 python3 "$ROOT_DIR/scripts/patch-rocketsim-custom-mesh.py" "$SOURCE_DIR"
 
-BRIDGE_DIR="$BUILD_DIR/turbo_rocketsim_wasm"
+BRIDGE_DIR="$SOURCE_DIR/turbo_rocketsim_wasm"
 rm -rf "$BRIDGE_DIR"
 cp -R "$ROOT_DIR/physics/rocketsim-wasm" "$BRIDGE_DIR"
 rustup target add --toolchain nightly wasm32-unknown-unknown
