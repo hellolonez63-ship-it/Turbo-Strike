@@ -13,6 +13,7 @@ pub const SNAPSHOT_FLOATS: usize = 1 + MAX_CARS * CAR_FLOATS + BALL_FLOATS + 2;
 
 struct Runtime {
     arena: Arena,
+    mutators: MutatorConfig,
     car_ids: [Option<usize>; MAX_CARS],
     car_count: usize,
     snapshot: [f32; SNAPSHOT_FLOATS],
@@ -109,10 +110,12 @@ pub unsafe extern "C" fn rs_init(mesh_ptr: *const u8, mesh_size: usize) -> i32 {
         let bytes = unsafe { slice::from_raw_parts(mesh_ptr, mesh_size) };
         if init_from_mem([(GameMode::Soccar, [bytes])], true).is_err() { return 0; }
     }
-    let arena = Arena::new_with_config(ArenaConfig::new(GameMode::Soccar));
+    let mutators = MutatorConfig::new(GameMode::Soccar);
+    let arena = Arena::new_with_config(ArenaConfig::new(GameMode::Soccar).with_mutators(mutators));
     RUNTIME.with(|slot| {
         *slot.borrow_mut() = Some(Runtime {
             arena,
+            mutators,
             car_ids: [None; MAX_CARS],
             car_count: 0,
             snapshot: [0.0; SNAPSHOT_FLOATS],
@@ -226,7 +229,7 @@ pub unsafe extern "C" fn rs_set_mutators(values: *const f32, count: usize) -> i3
     if values.is_null() || count < 15 { return 0; }
     with_runtime(|rt| {
         let v = unsafe { slice::from_raw_parts(values, 15) };
-        let mut cfg: MutatorConfig = *rt.arena.get_mutator_config();
+        let mut cfg = rt.mutators;
         cfg.gravity.z = v[0];
         cfg.car_mass = v[1];
         cfg.ball_mass = v[2];
@@ -243,6 +246,7 @@ pub unsafe extern "C" fn rs_set_mutators(values: *const f32, count: usize) -> i3
         cfg.unlimited_flips = v[13] > 0.5;
         cfg.unlimited_double_jumps = v[14] > 0.5;
         rt.arena.set_mutator_config(cfg);
+        rt.mutators = cfg;
         refresh_snapshot(rt);
         1
     }).unwrap_or(0)
