@@ -13,7 +13,7 @@ const required = [
 const missing = required.filter((name) => !exported.has(name));
 if (missing.length) throw new Error(`Missing RocketSim WASM exports: ${missing.join(', ')}`);
 
-const { instance } = await WebAssembly.instantiate(module, {});
+const instance = await WebAssembly.instantiate(module, {});
 const api = instance.exports;
 const alloc = (size) => api.rs_alloc(size);
 const free = (ptr, size) => api.rs_dealloc(ptr, size);
