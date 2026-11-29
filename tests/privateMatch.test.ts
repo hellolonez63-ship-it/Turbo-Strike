@@ -180,6 +180,20 @@ test('private multiballs assign distinct Drive models across the full loaded poo
   assert.equal(primaryDefaultMesh.visible, false);
 });
 
+test('private match model preloading prioritizes active balls and warms the full pool', () => {
+  const engine = Object.create(ArenaEngine.prototype) as ArenaEngine & Record<string, unknown>;
+  const warmed: string[] = [];
+  const pool = Array.from({ length: 6 }, (_, i) => ({ id: `model-${i}`, folderName: `ball-${i}` }));
+  Object.assign(engine, {
+    arenaMode: 'normal', privateExtraBallModelRotation: 0,
+    privateMatchSettings: { enabled: true, mode: 'normal', ballCount: 4, mutations: [] },
+    privateExtraBalls: Array.from({ length: 5 }), gocarDrivePool: pool,
+    getOrBuildDriveTemplate: async (picked: { id: string }) => { warmed.push(picked.id); return { root: new THREE.Group(), label: picked.id }; },
+  });
+  (engine as unknown as { preloadPrivateDriveBallModels: () => void }).preloadPrivateDriveBallModels();
+  assert.deepEqual(warmed, ['model-0', 'model-1', 'model-2', 'model-3', 'model-4', 'model-5']);
+});
+
 test('private multiballs wait in the center and burst outward on first car contact', () => {
   const engine = Object.create(ArenaEngine.prototype) as ArenaEngine;
   const makeBall = () => {
