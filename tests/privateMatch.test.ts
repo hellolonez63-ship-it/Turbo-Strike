@@ -132,7 +132,8 @@ test('private extras can replace their fallback visual with a Google Drive templ
   const fallbackGeometry = new THREE.SphereGeometry(3);
   mesh.add(new THREE.Mesh(fallbackGeometry, new THREE.MeshBasicMaterial()));
   const ball = {
-    mesh, modelId: null, loadingModel: false, modelVersion: 1, scored: false, pinsKnocked: 0,
+    mesh, defaultMesh: mesh.children[0] as THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial>,
+    state: { customModel: null as THREE.Group | null }, modelId: null, loadingModel: false, modelVersion: 1, scored: false, pinsKnocked: 0,
     lastTouchTeam: null, pos: new THREE.Vector3(), prevPos: new THREE.Vector3(), vel: new THREE.Vector3(),
     angVel: new THREE.Vector3(), radius: 3, spinAxis: new THREE.Vector3(0, 1, 0), spinSpeed: 0,
   };
@@ -148,6 +149,51 @@ test('private extras can replace their fallback visual with a Google Drive templ
   await assign(ball);
   assert.equal(ball.modelId, 'drive-model');
   assert.equal(ball.mesh.children[0].userData.sharedTemplate, true);
+});
+
+test('private multiballs wait in the center and burst outward on first car contact', () => {
+  const engine = Object.create(ArenaEngine.prototype) as ArenaEngine;
+  const makeBall = () => {
+    const pos = new THREE.Vector3(), vel = new THREE.Vector3();
+    const state = { pos, vel, lastTouchTeam: null as 'blue' | 'orange' | null, lastTouchName: 'STRIKER' };
+    return { state, pos, prevPos: new THREE.Vector3(), vel, angVel: new THREE.Vector3(), radius: 3, released: false, scored: false, lastTouchTeam: null as 'blue' | 'orange' | null };
+  };
+  const extras = [makeBall(), makeBall(), makeBall()];
+  const release = (engine as unknown as { releasePrivateExtraBalls: (car: object, count: number, origin: THREE.Vector3) => void }).releasePrivateExtraBalls.bind(engine);
+  const car = { vel: new THREE.Vector3(2, 0, -3), team: 'blue', name: 'YOU' };
+  const origin = new THREE.Vector3(0, 3, 0);
+  Object.assign(engine, { privateExtraBalls: extras });
+  release(car as never, extras.length, origin);
+  for (const ball of extras) {
+    assert.ok(ball.pos.distanceTo(origin) < 3);
+    assert.equal(ball.released, true);
+    assert.ok(ball.vel.length() > 10);
+    assert.equal(ball.state.lastTouchTeam, 'blue');
+  }
+  assert.notDeepEqual(extras.map((ball) => ball.vel.toArray()), extras.map(() => extras[0].vel.toArray()));
+});
+
+test('scoring with a private ball keeps the score presentation and replay on that ball', () => {
+  const engine = Object.create(ArenaEngine.prototype) as ArenaEngine & Record<string, unknown>;
+  const scorerState = {
+    radius: 3, pos: new THREE.Vector3(4, 8, -68), vel: new THREE.Vector3(0, 0, -42),
+    lastTouchTeam: 'blue', lastTouchName: 'BLUE AI', mesh: new THREE.Group(),
+  };
+  const primary = { pos: new THREE.Vector3(0, 3, 0), vel: new THREE.Vector3(), radius: 3 };
+  const extra = { state: scorerState, replayFrames: [{ t: 2, x: 4, y: 8, z: -68, qx: 0, qy: 0, qz: 0, qw: 1 }] };
+  Object.assign(engine, {
+    arenaMode: 'normal', ball: scorerState, primaryBall: primary, activePrivateExtraBall: extra, playElapsed: 2,
+    scoreBlue: 0, scoreOrange: 0, mysteryMatch: null, goalCamFocus: new THREE.Vector3(),
+    goalExploded: false, goalRollElapsed: 0, replayExplosionAt: null, ballReplayFrames: [],
+    sound: { setBoost: () => undefined, playBeep: () => undefined },
+    callbacks: { onGoalScored: () => undefined }, showBanner: () => undefined, emitHudSnapshot: () => undefined,
+  });
+  const score = (engine as unknown as { onGoalScored: (team: 'blue' | 'orange') => void }).onGoalScored.bind(engine);
+  score('blue');
+  assert.equal((engine as unknown as { goalBallForCelebration: object }).goalBallForCelebration, scorerState);
+  assert.equal((engine as unknown as { replayKph: number }).replayKph, Math.round(42 * 2.2));
+  assert.deepEqual((engine as unknown as { goalCamFocus: THREE.Vector3 }).goalCamFocus.toArray(), scorerState.pos.toArray());
+  assert.equal((engine as unknown as { ballReplayFrames: unknown[] }).ballReplayFrames.length, 1);
 });
 
 test('a private volley ball awards a normal point on the opposing side', () => {

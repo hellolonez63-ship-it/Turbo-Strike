@@ -210,13 +210,18 @@ interface CarInstancedMeshes {
 }
 
 interface PrivateExtraBall {
+  state: BallState;
   mesh: THREE.Group;
+  defaultMesh: THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial>;
+  shadowRing: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   modelId: string | null;
   loadingModel: boolean;
   modelVersion: number;
   scored: boolean;
+  released: boolean;
   pinsKnocked: number;
   lastTouchTeam: TeamId | null;
+  replayFrames: BallReplayFrame[];
   pos: THREE.Vector3;
   prevPos: THREE.Vector3;
   vel: THREE.Vector3;
@@ -484,10 +489,14 @@ export class ArenaEngine {
   private proBallTextures: ProBallTextureSet | null = null;
   private microDetailMaps: MicroDetailMapSet | null = null;
   private ball!: BallState;
+  private primaryBall: BallState | null = null;
+  private activePrivateExtraBall: PrivateExtraBall | null = null;
+  private goalBallForCelebration: BallState | null = null;
   private privateMatchSettings: PrivateMatchSettings = normalizePrivateMatchSettings({ enabled: false });
   private privateMutationSet = new Set<PrivateMutationId>();
   private privateExtraBalls: PrivateExtraBall[] = [];
   private privateBallInstances: THREE.Group[] | null = null;
+  private privateBallShadowGeometry = new THREE.RingGeometry(BASE_BALL_R * 0.72, BASE_BALL_R * 1.05, 24);
   private goalCamFocus = new THREE.Vector3();
   private camPosCurrent = new THREE.Vector3(16, 8, 22);
   private camLookCurrent = new THREE.Vector3(0.5, 2.4, 2);
@@ -3856,18 +3865,63 @@ export class ArenaEngine {
     this.ball.mesh.scale.setScalar(s);
   }
 
+  private withBallState<T>(ball: BallState, callback: () => T): T {
+    const previous = this.ball;
+    this.ball = ball;
+    try { return callback(); }
+    finally { this.ball = previous; }
+  }
+
+  private withGoalBall<T>(callback: () => T): T {
+    const goalBall = this.goalBallForCelebration;
+    const primary = this.primaryBall;
+    if (!goalBall || !primary || goalBall === primary) return callback();
+    primary.mesh.visible = false;
+    goalBall.mesh.visible = true;
+    try { return this.withBallState(goalBall, callback); }
+    finally {
+      if (this.ball !== primary) this.ball = primary;
+    }
+  }
+
+  private nearestPrivateBallForCar(car: CarState): BallState {
+    const primary = this.primaryBall ?? this.ball;
+    if (!this.privateMatchSettings?.enabled || this.isGocarMode() || this.privateMatchSettings.ballCount <= 1) return primary;
+    let nearest = primary;
+    let distanceSq = car.pos.distanceToSquared(primary.pos);
+    const count = Math.min(this.privateExtraBalls.length, this.privateMatchSettings.ballCount - 1);
+    for (let i = 0; i < count; i++) {
+      const extra = this.privateExtraBalls[i];
+      if (extra.scored) continue;
+      const candidateDistanceSq = car.pos.distanceToSquared(extra.pos);
+      if (candidateDistanceSq < distanceSq) {
+        nearest = extra.state;
+        distanceSq = candidateDistanceSq;
+      }
+    }
+    return nearest;
+  }
+
   private syncPrivateBallInstances(): void {
     const instances = this.privateBallInstances;
     if (!instances) return;
     const active = this.privateMatchSettings?.enabled && !this.isGocarMode() ? Math.min(this.privateExtraBalls.length, this.privateMatchSettings.ballCount - 1) : 0;
     for (let i = 0; i < instances.length; i++) {
-      const mesh = instances[i];
-      mesh.visible = i < active && !this.privateExtraBalls[i].scored;
-      if (i >= active) continue;
       const ball = this.privateExtraBalls[i];
+      const mesh = instances[i];
+      const celebrating = this.phase === 'goal' || this.phase === 'replay';
+      mesh.visible = i < active && (celebrating
+        ? ball.state === this.goalBallForCelebration
+        : !ball.scored || ball.state === this.goalBallForCelebration);
+      if (i >= active) continue;
       mesh.position.copy(ball.pos);
-      mesh.rotation.set(ball.spinAxis.x * ball.spinSpeed, ball.spinAxis.y * ball.spinSpeed, ball.spinAxis.z * ball.spinSpeed);
+      mesh.quaternion.copy(ball.state.mesh.quaternion);
       mesh.scale.setScalar(ball.radius / BASE_BALL_R);
+      ball.shadowRing.position.set(ball.pos.x, 0.09, ball.pos.z);
+      const heightFade = Math.max(0.28, 1 - (ball.pos.y - ball.radius) / (this.isTowerLikeMode() ? 1100 : 36));
+      ball.shadowRing.scale.setScalar((ball.radius / BASE_BALL_R) * heightFade);
+      ball.shadowRing.material.opacity = 0.55 * heightFade;
+      ball.shadowRing.visible = mesh.visible;
     }
   }
 
@@ -3889,14 +3943,38 @@ export class ArenaEngine {
       const wrapper = new THREE.Group(); wrapper.userData.sharedTemplate = true;
       wrapper.scale.setScalar(BASE_BALL_R / GOCAR_BALL_R);
       wrapper.add(template.root.clone(true));
+      const hue = (index * 0.61803398875) % 1;
+      const tint = new THREE.Color().setHSL(hue, 0.72, 0.78);
+      wrapper.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const cloneMaterial = (material: THREE.Material): THREE.Material => {
+          const cloned = material.clone();
+          const standard = cloned as THREE.MeshStandardMaterial;
+          if (standard.color) standard.color.multiply(tint);
+          cloned.userData.privateBallOwnedMaterial = true;
+          return cloned;
+        };
+        mesh.material = Array.isArray(mesh.material) ? mesh.material.map(cloneMaterial) : cloneMaterial(mesh.material);
+      });
       for (const child of [...ball.mesh.children]) {
         ball.mesh.remove(child);
-        const mesh = child as THREE.Mesh;
-        if (mesh.geometry === (this.ball.defaultMesh?.geometry)) {
-          if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose()); else mesh.material?.dispose();
-        } else this.disposeObject3D(child);
+        if (child === ball.defaultMesh) {
+          if (Array.isArray(ball.defaultMesh.material)) ball.defaultMesh.material.forEach((m) => m.dispose());
+          else ball.defaultMesh.material.dispose();
+        } else {
+          child.traverse((obj) => {
+            const mesh = obj as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+              if (material.userData.privateBallOwnedMaterial) material.dispose();
+            }
+          });
+          this.disposeObject3D(child);
+        }
       }
       ball.mesh.add(wrapper);
+      ball.state.customModel = wrapper;
       ball.modelId = picked.id;
     } catch { /* Keep the visible sphere if Drive is unavailable. */ }
     finally {
@@ -3909,43 +3987,35 @@ export class ArenaEngine {
     if (!this.privateBallInstances || !this.ball) return;
     const active = this.privateMatchSettings?.enabled && !this.isGocarMode() ? Math.min(this.privateExtraBalls.length, this.privateMatchSettings.ballCount - 1) : 0;
     const radius = this.privateBallRadius();
-    const origin = this.arenaMode === 'car_baseball' ? this.baseballContestants?.[0]?.pos ?? this.ball.pos : this.ball.pos;
+    const origin = this.ball.pos;
     for (let i = 0; i < active; i++) {
       const ball = this.privateExtraBalls[i];
       ball.scored = false;
+      ball.released = false;
       ball.pinsKnocked = 0;
       ball.lastTouchTeam = null;
+      ball.replayFrames.length = 0;
       const angle = i * 2.399963229728653;
-      const ring = 5.5 + Math.sqrt(i) * 2.05;
+      const ring = 0.18 + Math.sqrt(i) * 0.12;
       ball.radius = radius;
+      ball.state.radius = radius;
       ball.pos.set(
         THREE.MathUtils.clamp(origin.x + Math.cos(angle) * ring, -this.arena.HALF_W + radius + 1, this.arena.HALF_W - radius - 1),
-        radius + 1.5 + (i % 5) * 1.35,
+        Math.max(radius + 0.02, origin.y + ((i % 5) - 2) * 0.06),
         THREE.MathUtils.clamp(origin.z + Math.sin(angle) * ring, -this.arena.HALF_L + radius + 1, this.arena.HALF_L - radius - 1),
       );
       ball.prevPos.copy(ball.pos);
-      ball.vel.set(Math.cos(angle) * (5 + (i % 4) * 1.5), 2 + (i % 3), Math.sin(angle) * (5 + (i % 5)));
+      ball.vel.set(0, 0, 0);
       ball.angVel.set(0, 0, 0);
+      ball.state.lastTouchTeam = null;
+      ball.state.lastTouchName = 'STRIKER';
+      ball.mesh.visible = true;
+      ball.shadowRing.visible = true;
+      ball.state.mesh.quaternion.identity();
       ball.spinAxis.set(0, 1, 0);
       ball.spinSpeed = 0;
     }
     this.syncPrivateBallInstances();
-  }
-
-  private collidePrivateBallWithCar(ball: PrivateExtraBall, car: CarState): void {
-    _diff.subVectors(ball.pos, car.pos);
-    const minDist = ball.radius + 2.2;
-    const dSq = _diff.lengthSq();
-    if (dSq >= minDist * minDist || dSq < 1e-6) return;
-    const d = Math.sqrt(dSq);
-    _n.copy(_diff).multiplyScalar(1 / d);
-    ball.pos.addScaledVector(_n, minDist - d + 0.02);
-    ball.lastTouchTeam = car.team;
-    const relativeNormal = _v0.subVectors(ball.vel, car.vel).dot(_n);
-    if (relativeNormal < 0) {
-      ball.vel.addScaledVector(_n, -relativeNormal * (this.isSuperfastMode() ? 2.2 : 1.45));
-      if (this.isSuperfastMode() && ball.vel.length() > 1e-4) ball.vel.setLength(Math.min(ball.vel.length() * 1.16, Math.max(this.ballMaxSpeed, 240)));
-    }
   }
 
   private resolvePrivateBallPair(posA: THREE.Vector3, velA: THREE.Vector3, radiusA: number, posB: THREE.Vector3, velB: THREE.Vector3, radiusB: number, restitution: number): void {
@@ -3964,6 +4034,24 @@ export class ArenaEngine {
       velA.addScaledVector(_n, -impulse);
       velB.addScaledVector(_n, impulse);
     }
+  }
+
+  private recordPrivateBowlingRoll(ball: PrivateExtraBall): boolean {
+    if (this.arenaMode !== 'car_bowling' || !this.sportsWorld || this.phase !== 'play') return false;
+    const finishedAtEnd = ball.pos.z < -63;
+    const settled = ball.vel.lengthSq() < 9;
+    if (!finishedAtEnd && !settled) return false;
+    const knocked = Math.min(10, ball.pinsKnocked);
+    const result = this.bowlingGame.addRoll(knocked);
+    this.scoreBlue = this.bowlingGame.total;
+    this.sportsStatus = result.strike ? 'STRIKE!' : result.spare ? 'SPARE!' : knocked ? `${knocked} PINS DOWN` : 'GUTTER / MISS';
+    this.callbacks.onBallEvent?.('BOWLING ROLL');
+    this.emitHudSnapshot(true);
+    ball.scored = true;
+    ball.vel.set(0, 0, 0);
+    this.sportsWorld.resetRack();
+    if (this.bowlingGame.complete && (!this.isSportsFfa() || this.bowlingRivals.every((rival) => rival.game.complete))) this.finishSportsMatch();
+    return true;
   }
 
   private checkPrivateExtraBallScore(ball: PrivateExtraBall): boolean {
@@ -4060,100 +4148,119 @@ export class ArenaEngine {
     return true;
   }
 
+  private releasePrivateExtraBalls(car: CarState, count: number, center: THREE.Vector3): void {
+    for (let i = 0; i < count; i++) {
+      const ball = this.privateExtraBalls[i];
+      if (ball.released || ball.scored) continue;
+      const angle = i * 2.399963229728653;
+      const radialX = Math.cos(angle), radialZ = Math.sin(angle);
+      const spread = ball.radius * (0.55 + Math.sqrt(i) * 0.12);
+      ball.pos.set(center.x + radialX * spread, Math.max(ball.radius + 0.1, center.y + (i % 5) * 0.18), center.z + radialZ * spread);
+      ball.prevPos.copy(ball.pos);
+      const burst = 15 + (i % 5) * 2.5;
+      ball.vel.set(radialX * burst + car.vel.x * 0.25, 8 + (i % 4) * 1.4, radialZ * burst + car.vel.z * 0.25);
+      ball.angVel.set(0, 0, 0);
+      ball.lastTouchTeam = car.team;
+      ball.state.lastTouchTeam = car.team;
+      ball.state.lastTouchName = car.name;
+      ball.released = true;
+    }
+  }
+
+  private recordPrivateBallReplay(ball: PrivateExtraBall): void {
+    const q = ball.state.mesh.quaternion;
+    const frame: BallReplayFrame = {
+      t: this.playElapsed,
+      x: ball.pos.x, y: ball.pos.y, z: ball.pos.z,
+      qx: q.x, qy: q.y, qz: q.z, qw: q.w,
+    };
+    const last = ball.replayFrames[ball.replayFrames.length - 1];
+    if (last && Math.abs(last.t - frame.t) <= 1e-6) Object.assign(last, frame);
+    else ball.replayFrames.push(frame);
+    const cutoff = frame.t - REPLAY_MAX_SEC;
+    while (ball.replayFrames.length > 2 && ball.replayFrames[1].t <= cutoff) ball.replayFrames.shift();
+  }
+
+  private recordPrivateBaseballPlay(ball: PrivateExtraBall, landed: boolean): boolean {
+    if (this.arenaMode !== 'car_baseball') return false;
+    const batter = this.baseballContestants?.[0];
+    if (!batter || batter.game.complete) return false;
+    const result = baseballLanding(ball.pos.x, ball.pos.z, ball.pos.y);
+    if (!landed && result !== 'HOME RUN') return false;
+    batter.game.record(result);
+    this.scoreBlue = batter.game.runs;
+    this.callbacks.onBallEvent?.('BASEBALL PLAY');
+    this.emitHudSnapshot(true);
+    ball.scored = true;
+    ball.state.vel.set(0, 0, 0);
+    return true;
+  }
+
   private updatePrivateExtraBalls(dt: number): void {
     if (this.isGocarMode()) { this.syncPrivateBallInstances(); return; }
     const instances = this.privateBallInstances;
     if (!instances || !this.privateMatchSettings?.enabled || this.privateMatchSettings.ballCount <= 1) return;
     const count = Math.min(this.privateExtraBalls.length, this.privateMatchSettings.ballCount - 1);
-    const isTower = this.isTowerLikeMode();
-    const isPinball = this.isPinballMode();
-    const gravity = (this.mysteryMatch?.gravity ?? (this.arenaMode === 'volleycar' ? VOLLEY_GRAVITY : isPinball ? 8.8 : 17.5)) * (this.hasPrivateMutation('moon_gravity') ? 0.32 : 1);
-    const drag = this.hasPrivateMutation('low_friction') ? -0.012 : isTower ? -0.025 : isPinball ? -0.018 : -0.07;
-    const restitution = this.hasPrivateMutation('super_bounce') ? 1.08 : isPinball ? 0.98 : isTower ? 0.9 : 0.85;
-    const maxSpeed = this.isSuperfastMode() ? Math.max(this.ballMaxSpeed, 240) : isPinball ? 220 : isTower ? TOWER_BALL_MAX_SPEED : BASE_BALL_MAX_SPEED;
-    const sampleStride = Math.max(1, Math.ceil(this.cars.length / 64));
-    const sampledCarCount = this.cars.length ? Math.ceil(this.cars.length / sampleStride) : 0;
+
+    // Multiballs wait together at center, then burst radially from the first car touch.
+    const waiting = this.privateExtraBalls.slice(0, count).some((ball) => !ball.released && !ball.scored);
+    if (waiting) {
+      const waitingBall = this.privateExtraBalls.slice(0, count).find((ball) => !ball.released && !ball.scored)!;
+      const center = waitingBall.pos;
+      const touchingCar = this.cars.find((car) => {
+        const dx = car.pos.x - center.x, dy = car.pos.y - center.y, dz = car.pos.z - center.z;
+        const reach = this.privateBallRadius() + 2.8;
+        return dx * dx + dy * dy + dz * dz <= reach * reach;
+      });
+      const nearestCar = touchingCar ?? (this.ballHitCarThisFrame
+        ? [...this.cars].sort((a, b) => a.pos.distanceToSquared(center) - b.pos.distanceToSquared(center))[0]
+        : undefined);
+      if (nearestCar) this.releasePrivateExtraBalls(nearestCar, count, center);
+    }
+
     for (let i = 0; i < count; i++) {
       const ball = this.privateExtraBalls[i];
-      if (ball.scored) continue;
-      ball.radius = this.privateBallRadius();
-      const speed = ball.vel.length();
-      const steps = Math.min(5, Math.max(1, Math.ceil(speed * dt / Math.max(1, ball.radius * 0.75))));
-      const subDt = dt / steps;
-      for (let s = 0; s < steps; s++) {
-        ball.prevPos.copy(ball.pos);
-        ball.vel.y -= gravity * subDt;
-        ball.vel.multiplyScalar(Math.exp(drag * subDt));
-        if (ball.vel.length() > maxSpeed) ball.vel.setLength(maxSpeed);
-        ball.pos.addScaledVector(ball.vel, subDt);
-        if (this.checkPrivateExtraBallScore(ball)) break;
-        const col = this.resolveArenaCollision(ball.pos, ball.vel, ball.radius, restitution, false, true);
-        if (col.hitNormal && col.hitSpeed > 0) ball.angVel.addScaledVector(col.hitNormal, col.hitSpeed * 0.08);
-        if (this.arenaMode === 'car_bowling' && this.sportsWorld) {
-          const knocked = this.sportsWorld.knocked;
-          this.sportsWorld.collidePins(ball.pos, ball.vel, ball.radius);
-          if (this.sportsWorld.knocked !== knocked) {
-            ball.pinsKnocked += this.sportsWorld.knocked - knocked;
-            this.sportsLaunched = true;
-            this.sportsShotTime = Math.max(this.sportsShotTime, 0.1);
-            this.sportsSettleTime = 0;
+      if (ball.scored || !ball.released) continue;
+      ball.state.radius = ball.radius = this.privateBallRadius();
+      ball.state.lastTouchTeam = ball.lastTouchTeam;
+      const yBefore = ball.pos.y;
+      const previousPhase = this.phase;
+      const pinsBefore = this.arenaMode === 'car_bowling' ? this.sportsWorld?.knocked ?? 0 : 0;
+      this.activePrivateExtraBall = ball;
+      try {
+        this.withBallState(ball.state, () => {
+          this.carBallHitStamp.fill(0);
+          this.updateBall(dt);
+          if (this.arenaMode === 'car_bowling' && this.sportsWorld) {
+            ball.pinsKnocked += Math.max(0, this.sportsWorld.knocked - pinsBefore);
           }
-        } else if (this.arenaMode === 'volleycar' && this.isSportsFfa()) {
-          this.sportsWorld?.collideVolleyFfaNet(ball.prevPos, ball.pos, ball.vel, ball.radius);
-        } else if (this.arenaMode === 'volleycar' || this.arenaMode === 'car_tennis') {
-          const reach = ball.radius + (this.arenaMode === 'car_tennis' ? 0.15 : 0.25);
-          if (Math.abs(ball.pos.z) < reach || Math.sign(ball.prevPos.z) !== Math.sign(ball.pos.z)) {
-            const side = ball.prevPos.z >= 0 ? 1 : -1;
-            const t = THREE.MathUtils.clamp((side * reach - ball.prevPos.z) / (ball.pos.z - ball.prevPos.z || 1), 0, 1);
-            const contactY = ball.prevPos.y + (ball.pos.y - ball.prevPos.y) * t;
-            const netHeight = this.arenaMode === 'car_tennis' ? TENNIS_NET_HEIGHT : VOLLEY_NET_HEIGHT;
-            if (contactY < netHeight + ball.radius) {
-              ball.pos.z = side * reach;
-              if (ball.vel.z * side < 0) ball.vel.z *= this.arenaMode === 'car_tennis' ? -0.4 : -0.55;
-            }
+          if (this.phase === 'play' && this.arenaMode === 'car_baseball') {
+            const landed = yBefore > ball.radius + 0.08 && ball.pos.y <= ball.radius + 0.15 && ball.state.vel.y >= -0.1;
+            this.recordPrivateBaseballPlay(ball, landed);
+          } else if (this.phase === 'play' && this.arenaMode !== 'car_bowling') {
+            this.checkPrivateExtraBallScore(ball);
           }
-        }
-        if (ball.pos.y < ball.radius) {
-          ball.pos.y = ball.radius;
-          if (ball.vel.y < 0) ball.vel.y = -ball.vel.y * restitution;
-        }
-        if (this.playerCar) this.collidePrivateBallWithCar(ball, this.playerCar);
-        for (let c = 0, tested = 0; c < this.cars.length && tested < sampledCarCount; c += sampleStride, tested++) {
-          const car = this.cars[c];
-          if (car !== this.playerCar) this.collidePrivateBallWithCar(ball, car);
-        }
-        if (this.pinballBumpers.length && !isSportsMode(this.arenaMode) && !isBatSport(this.arenaMode)) {
-          for (const bumper of this.pinballBumpers) {
-            _diff.subVectors(ball.pos, bumper.pos);
-            const minDist = ball.radius + bumper.radius;
-            const dSq = _diff.lengthSq();
-            if (dSq >= minDist * minDist || dSq < 1e-6) continue;
-            const d = Math.sqrt(dSq);
-            _n.copy(_diff).multiplyScalar(1 / d);
-            ball.pos.addScaledVector(_n, minDist - d + 0.02);
-            const vn = ball.vel.dot(_n);
-            if (vn < 0) ball.vel.addScaledVector(_n, -vn * 2.2);
-          }
-        }
-        if (this.mysteryMatch && !ball.scored) {
-          this.handleMysteryEvents(this.mysteryMatch.advance(subDt, ball, false));
-          this.handleMysteryEvents(this.mysteryMatch.interact(ball.prevPos, ball, subDt));
-          if (this.phase !== 'play') { ball.scored = true; break; }
-        }
-        const ang = ball.angVel.length();
-        if (ang > 1e-4) {
-          ball.spinAxis.copy(ball.angVel).divideScalar(ang);
-          ball.spinSpeed = (ball.spinSpeed + ang * subDt) % (Math.PI * 2);
-        }
+        });
+      } finally {
+        this.activePrivateExtraBall = null;
       }
+      ball.lastTouchTeam = ball.state.lastTouchTeam;
+      if (this.phase !== previousPhase || this.phase !== 'play') ball.scored = true;
+      if (!ball.scored && this.arenaMode === 'car_tennis' && this.batSportsPause > 0) ball.scored = true;
+      if (!ball.scored && this.arenaMode === 'volleycar' && this.sportsPause > 0) ball.scored = true;
+      if (!ball.scored) this.recordPrivateBowlingRoll(ball);
+      this.recordPrivateBallReplay(ball);
+      if (this.phase !== 'play') break;
     }
+
     if (this.phase === 'play') {
       for (let i = 0; i < count; i++) {
         const a = this.privateExtraBalls[i];
-        this.resolvePrivateBallPair(this.ball.pos, this.ball.vel, this.ball.radius, a.pos, a.vel, a.radius, restitution);
+        if (!a.released || a.scored) continue;
+        this.resolvePrivateBallPair(this.ball.pos, this.ball.vel, this.ball.radius, a.pos, a.vel, a.radius, 0.85);
         for (let j = i + 1; j < count; j++) {
           const b = this.privateExtraBalls[j];
-          this.resolvePrivateBallPair(a.pos, a.vel, a.radius, b.pos, b.vel, b.radius, restitution);
+          if (b.released && !b.scored) this.resolvePrivateBallPair(a.pos, a.vel, a.radius, b.pos, b.vel, b.radius, 0.85);
         }
       }
     }
@@ -5885,7 +5992,7 @@ export class ArenaEngine {
 
   private updateBall(dt: number, inGoalCelebration = false): void {
     if (this.mysteryMatch && this.phase === 'play' && !inGoalCelebration) {
-      this.handleMysteryEvents(this.mysteryMatch.advance(dt, this.ball));
+      this.handleMysteryEvents(this.mysteryMatch.advance(dt, this.ball, !this.activePrivateExtraBall));
       this.mysteryWorld?.sync(this.mysteryMatch);
     }
     const superfast = this.isSuperfastMode();
@@ -6848,6 +6955,9 @@ export class ArenaEngine {
   }
 
   private resetKickoff(stayMenu = false): void {
+    if (this.primaryBall) this.ball = this.primaryBall;
+    this.activePrivateExtraBall = null;
+    this.goalBallForCelebration = null;
     if (isBatSport(this.arenaMode)) {
       this.resetBatSportsRally(stayMenu);
       this.resetPrivateExtraBalls();
@@ -6904,6 +7014,7 @@ export class ArenaEngine {
     this.playElapsed = 0;
     this.jumpBuffered = false;
 
+    this.ball.mesh.visible = true;
     this.ball.pos.set(0, this.ball.radius, 0);
     this.ball.vel.set(0, 0, 0);
     this.ball.angVel.set(0, 0, 0);
@@ -7834,6 +7945,20 @@ export class ArenaEngine {
   }
 
   private onGoalScored(team: TeamId, scoredHoopFloor?: number): void {
+    const scoringBall = this.ball;
+    const scoredPrivateBall = this.activePrivateExtraBall;
+    this.goalBallForCelebration = scoredPrivateBall ? scoringBall : null;
+    if (scoredPrivateBall) {
+      this.ballReplayFrames = scoredPrivateBall.replayFrames.map((frame) => ({ ...frame }));
+      const q = scoringBall.mesh.quaternion;
+      const finalFrame: BallReplayFrame = {
+        t: this.playElapsed, x: scoringBall.pos.x, y: scoringBall.pos.y, z: scoringBall.pos.z,
+        qx: q.x, qy: q.y, qz: q.z, qw: q.w,
+      };
+      const last = this.ballReplayFrames[this.ballReplayFrames.length - 1];
+      if (last && Math.abs(last.t - finalFrame.t) <= 1e-6) Object.assign(last, finalFrame);
+      else this.ballReplayFrames.push(finalFrame);
+    }
     let pointsAwarded = this.mysteryMatch?.goalPoints(team) ?? 1;
     if (this.arenaMode === 'tower') {
       pointsAwarded = Math.min(
@@ -9956,7 +10081,10 @@ export class ArenaEngine {
               continue;
             }
             const fullDt = c.isPlayer || c.aiChallengeBall ? simDt : sliceDt;
-            this.updateCar(c, c.isPlayer ? this.getPlayerInput() : this.getAIInput(c), fullDt, simDt);
+            const targetBall = this.nearestPrivateBallForCar(c);
+            this.withBallState(targetBall, () => {
+              this.updateCar(c, c.isPlayer ? this.getPlayerInput() : this.getAIInput(c), fullDt, simDt);
+            });
           }
           this.updateBall(simDt);
           this.recordReplayFrame(true);
@@ -9991,27 +10119,28 @@ export class ArenaEngine {
           }
           this.updateCar(c, IDLE_CAR_INPUT, c.isPlayer || c.aiChallengeBall ? simDt : sliceDt, simDt);
         }
-        this.updateBall(simDt, true);
-        this.goalCamFocus.lerp(this.ball.pos, Math.min(1, rawDt * 10));
+        this.withGoalBall(() => this.updateBall(simDt, true));
+        const goalBall = this.goalBallForCelebration ?? this.ball;
+        this.goalCamFocus.lerp(goalBall.pos, Math.min(1, rawDt * 10));
         if (!this.goalExploded) {
           const netDepthReach =
-            this.arena.HALF_L + Math.max(2, this.arena.GOAL_DEPTH - this.ball.radius - 1.5);
+            this.arena.HALF_L + Math.max(2, this.arena.GOAL_DEPTH - goalBall.radius - 1.5);
           const shouldExplode = this.isHoopMode()
-            ? this.ball.pos.y <= this.goalCamFocus.y - 5.5 || this.goalRollElapsed >= 0.48
-            : Math.abs(this.ball.pos.z) >= netDepthReach || this.goalRollElapsed >= 0.75;
+            ? goalBall.pos.y <= this.goalCamFocus.y - 5.5 || this.goalRollElapsed >= 0.48
+            : Math.abs(goalBall.pos.z) >= netDepthReach || this.goalRollElapsed >= 0.75;
           if (shouldExplode) {
             this.goalExploded = true;
             this.replayExplosionAt = this.playElapsed;
-            this.goalCamFocus.copy(this.ball.pos);
-            this.triggerSuperGoalExplosion(this.ball.pos.clone(), this.replayGoalTeam, true);
+            this.goalCamFocus.copy(goalBall.pos);
+            this.triggerSuperGoalExplosion(goalBall.pos.clone(), this.replayGoalTeam, true);
             this.sound.playGoalExplosion();
             this.cameraShake = 1.85;
           }
         }
-        this.recordReplayFrame(false);
+        this.withGoalBall(() => this.recordReplayFrame(false));
         if (this.phaseTimer <= 0) this.startReplay();
       } else if (this.phase === 'replay') {
-        this.updateReplay(rawDt);
+        this.withGoalBall(() => this.updateReplay(rawDt));
       }
     }
 
@@ -11484,6 +11613,7 @@ export class ArenaEngine {
         customModel: null,
         shadowRing,
       };
+      this.primaryBall = this.ball;
       this.privateBallInstances = [];
       this.privateExtraBalls = Array.from({ length: PRIVATE_MATCH_MAX_BALLS - 1 }, (_, index) => {
         const mesh = new THREE.Group();
@@ -11493,23 +11623,25 @@ export class ArenaEngine {
         sphere.castShadow = !this.isSoftwareGl;
         sphere.receiveShadow = !this.isSoftwareGl;
         mesh.add(sphere);
-        this.scene.add(mesh);
+        const shadowRing = new THREE.Mesh(this.privateBallShadowGeometry, new THREE.MeshBasicMaterial({
+          color: 0xffffff, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false,
+        }));
+        shadowRing.rotation.x = -Math.PI / 2;
+        this.scene.add(mesh, shadowRing);
         this.privateBallInstances!.push(mesh);
+        const pos = new THREE.Vector3(0, BASE_BALL_R, 0);
+        const vel = new THREE.Vector3();
+        const angVel = new THREE.Vector3();
+        const state: BallState = {
+          radius: BASE_BALL_R, pos, vel, angVel, lastTouchTeam: null, lastTouchName: 'STRIKER',
+          mesh, defaultMesh: sphere, defaultTextureBackup: defaultTex, customModel: null, shadowRing,
+        };
         return {
-        mesh,
-        modelId: null,
-        loadingModel: false,
-        modelVersion: 0,
-        scored: false,
-        pinsKnocked: 0,
-        lastTouchTeam: null,
-        pos: new THREE.Vector3(),
-        prevPos: new THREE.Vector3(),
-        vel: new THREE.Vector3(),
-        angVel: new THREE.Vector3(),
-        radius: BASE_BALL_R,
-        spinAxis: new THREE.Vector3(0, 1, 0),
-        spinSpeed: 0,
+          state, mesh, defaultMesh: sphere, shadowRing,
+          modelId: null, loadingModel: false, modelVersion: 0, scored: false, released: false,
+          pinsKnocked: 0, lastTouchTeam: null, replayFrames: [],
+          pos, prevPos: new THREE.Vector3(), vel, angVel, radius: BASE_BALL_R,
+          spinAxis: new THREE.Vector3(0, 1, 0), spinSpeed: 0,
         };
       });
       this.resetPrivateExtraBalls();
