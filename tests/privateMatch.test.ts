@@ -146,7 +146,8 @@ test('private multiballs assign distinct Drive models across the full loaded poo
   const balls = Array.from({ length: 5 }, makeBall);
   const template = new THREE.Group(); template.add(new THREE.Mesh(new THREE.SphereGeometry(1), new THREE.MeshBasicMaterial()));
   Object.assign(engine, {
-    disposed: false, arenaMode: 'normal', privateMatchSettings: { enabled: true, mode: 'normal', ballCount: 6, mutations: [] },
+    disposed: false, arenaMode: 'normal', privateExtraBallModelRotation: 0,
+    privateMatchSettings: { enabled: true, mode: 'normal', ballCount: 6, mutations: [] },
     ball: { defaultMesh: { geometry: fallbackGeometry } }, privateExtraBalls: balls,
     gocarDrivePool: Array.from({ length: 6 }, (_, i) => ({ id: `drive-model-${i}`, folderName: `ball-${i}` })),
     gocarDriveInventory: [], getOrBuildDriveTemplate: async (picked: { id: string }) => ({ root: template, label: picked.id }),
@@ -154,7 +155,15 @@ test('private multiballs assign distinct Drive models across the full loaded poo
   });
   const assign = (engine as unknown as { assignPrivateExtraBallModel: (b: typeof balls[number]) => Promise<void> }).assignPrivateExtraBallModel.bind(engine);
   for (const ball of balls) await assign(ball);
-  assert.deepEqual(balls.map((ball) => ball.modelId), ['drive-model-1', 'drive-model-2', 'drive-model-3', 'drive-model-4', 'drive-model-5']);
+  const firstRotation = balls.map((ball) => ball.modelId);
+  assert.deepEqual(firstRotation, ['drive-model-1', 'drive-model-2', 'drive-model-3', 'drive-model-4', 'drive-model-5']);
+  for (const ball of balls) ball.loadingModel = true;
+  const queueRotation = (engine as unknown as { queuePrivateBallModelRotation: () => void }).queuePrivateBallModelRotation.bind(engine);
+  const applyRotation = (engine as unknown as { applyPendingPrivateBallModelRotation: () => void }).applyPendingPrivateBallModelRotation.bind(engine);
+  queueRotation(); applyRotation();
+  assert.equal((engine as unknown as { privateExtraBallModelRotation: number }).privateExtraBallModelRotation, 1);
+  for (const ball of balls) { ball.loadingModel = false; await assign(ball); }
+  assert.deepEqual(balls.map((ball) => ball.modelId), ['drive-model-2', 'drive-model-3', 'drive-model-4', 'drive-model-5', 'drive-model-0']);
   assert.ok(balls.every((ball) => ball.mesh.children[0].userData.sharedTemplate === true));
 });
 
@@ -186,7 +195,7 @@ test('scoring with a private ball keeps the score presentation and replay on tha
     radius: 3, pos: new THREE.Vector3(4, 8, -68), vel: new THREE.Vector3(0, 0, -42),
     lastTouchTeam: 'blue', lastTouchName: 'BLUE AI', mesh: new THREE.Group(),
   };
-  const primary = { pos: new THREE.Vector3(0, 3, 0), vel: new THREE.Vector3(), radius: 3 };
+  const primary = { mesh: new THREE.Group(), pos: new THREE.Vector3(0, 3, 0), vel: new THREE.Vector3(), radius: 3 };
   const extra = { state: scorerState, replayFrames: [{ t: 2, x: 4, y: 8, z: -68, qx: 0, qy: 0, qz: 0, qw: 1 }] };
   Object.assign(engine, {
     arenaMode: 'normal', ball: scorerState, primaryBall: primary, activePrivateExtraBall: extra, playElapsed: 2,
@@ -198,9 +207,15 @@ test('scoring with a private ball keeps the score presentation and replay on tha
   const score = (engine as unknown as { onGoalScored: (team: 'blue' | 'orange') => void }).onGoalScored.bind(engine);
   score('blue');
   assert.equal((engine as unknown as { goalBallForCelebration: object }).goalBallForCelebration, scorerState);
+  assert.equal((engine as unknown as { privateExtraBallRotationPending: boolean }).privateExtraBallRotationPending, true);
   assert.equal((engine as unknown as { replayKph: number }).replayKph, Math.round(42 * 2.2));
   assert.deepEqual((engine as unknown as { goalCamFocus: THREE.Vector3 }).goalCamFocus.toArray(), scorerState.pos.toArray());
   assert.equal((engine as unknown as { ballReplayFrames: unknown[] }).ballReplayFrames.length, 1);
+  const withGoalBall = (engine as unknown as { withGoalBall: (callback: () => unknown) => unknown }).withGoalBall.bind(engine);
+  let replayBall: unknown;
+  withGoalBall(() => { replayBall = (engine as unknown as { ball: unknown }).ball; });
+  assert.equal(replayBall, scorerState, 'replay/camera scopes should use the actual scoring ball');
+  assert.equal((engine as unknown as { ball: unknown }).ball, primary, 'restore the primary reference after the scoped work');
 });
 
 test('rally kickoff clears stale private-ball motion before the next countdown', () => {
@@ -256,6 +271,13 @@ test('all multiball visuals remain visible through a goal celebration', () => {
   sync();
   assert.ok(extras.every((ball) => ball.mesh.visible && ball.shadowRing.visible));
   assert.equal(primary.mesh.visible, true);
+
+  (engine as unknown as { phase: string; goalBallForCelebration: object }).phase = 'replay';
+  (engine as unknown as { goalBallForCelebration: object }).goalBallForCelebration = extras[0].state;
+  sync();
+  assert.equal(extras[0].mesh.visible, true, 'the replay should display the scoring extra ball');
+  assert.equal(extras[1].mesh.visible, false, 'non-scoring multiballs should not distract from the replay');
+  assert.equal(primary.mesh.visible, false, 'the primary ball should not masquerade as the scorer');
 });
 
 test('a private volley ball awards a normal point on the opposing side', () => {

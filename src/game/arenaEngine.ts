@@ -494,6 +494,8 @@ export class ArenaEngine {
   private goalBallForCelebration: BallState | null = null;
   private privateMatchSettings: PrivateMatchSettings = normalizePrivateMatchSettings({ enabled: false });
   private privateMutationSet = new Set<PrivateMutationId>();
+  private privateExtraBallModelRotation = 0;
+  private privateExtraBallRotationPending = false;
   private privateExtraBalls: PrivateExtraBall[] = [];
   private privateBallInstances: THREE.Group[] | null = null;
   private privateBallShadowGeometry = new THREE.RingGeometry(BASE_BALL_R * 0.72, BASE_BALL_R * 1.05, 24);
@@ -3916,15 +3918,38 @@ export class ArenaEngine {
     return balls;
   }
 
+  private queuePrivateBallModelRotation(): void {
+    this.privateExtraBallRotationPending = true;
+  }
+
+  private applyPendingPrivateBallModelRotation(): void {
+    if (!this.privateExtraBallRotationPending) return;
+    this.privateExtraBallRotationPending = false;
+    this.privateExtraBallModelRotation = (this.privateExtraBallModelRotation + 1) % 360;
+    if (!this.privateMatchSettings?.enabled || this.isGocarMode()) return;
+    const count = Math.min(this.privateExtraBalls.length, this.privateMatchSettings.ballCount - 1);
+    for (let i = 0; i < count; i++) {
+      const ball = this.privateExtraBalls[i];
+      ball.modelVersion++;
+      if (!ball.loadingModel) void this.assignPrivateExtraBallModel(ball);
+    }
+  }
+
   private syncPrivateBallInstances(): void {
     const instances = this.privateBallInstances;
     if (!instances) return;
     const active = this.privateMatchSettings?.enabled && !this.isGocarMode() ? Math.min(this.privateExtraBalls.length, this.privateMatchSettings.ballCount - 1) : 0;
+    const replaying = this.phase === 'replay';
+    if (this.primaryBall) {
+      this.primaryBall.mesh.visible = !(replaying && this.goalBallForCelebration && this.goalBallForCelebration !== this.primaryBall);
+    }
     for (let i = 0; i < instances.length; i++) {
       const ball = this.privateExtraBalls[i];
       const mesh = instances[i];
-      const celebrating = this.phase === 'goal' || this.phase === 'replay';
-      mesh.visible = i < active && (!ball.scored || ball.state === this.goalBallForCelebration || celebrating);
+      const visibleDuringGoal = this.phase === 'goal';
+      mesh.visible = i < active && (replaying
+        ? ball.state === this.goalBallForCelebration
+        : visibleDuringGoal || !ball.scored || ball.state === this.goalBallForCelebration);
       if (i >= active) continue;
       mesh.position.copy(ball.pos);
       mesh.quaternion.copy(ball.state.mesh.quaternion);
@@ -3947,7 +3972,7 @@ export class ArenaEngine {
     try {
       const pool = this.gocarDrivePool;
       const picked = pool.length
-        ? pool[(index + 1) % pool.length]
+        ? pool[(index + 1 + this.privateExtraBallModelRotation) % pool.length]
         : await this.pickNextDriveBallCandidate(ball.modelId, new Set());
       if (!picked || !alive()) return;
       const template = await this.getOrBuildDriveTemplate(picked);
@@ -3955,7 +3980,7 @@ export class ArenaEngine {
       const wrapper = new THREE.Group(); wrapper.userData.sharedTemplate = true;
       wrapper.scale.setScalar(BASE_BALL_R / GOCAR_BALL_R);
       wrapper.add(template.root.clone(true));
-      const hue = (index * 0.61803398875) % 1;
+      const hue = ((index + this.privateExtraBallModelRotation) * 0.61803398875) % 1;
       const tint = new THREE.Color().setHSL(hue, 0.72, 0.78);
       wrapper.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
@@ -4011,6 +4036,9 @@ export class ArenaEngine {
       const ring = 0.18 + Math.sqrt(i) * 0.12;
       ball.radius = radius;
       ball.state.radius = radius;
+      if (!ball.state.customModel) {
+        ball.defaultMesh.material.color.setHSL(((i + this.privateExtraBallModelRotation) * 0.61803398875) % 1, 0.72, 0.62);
+      }
       ball.pos.set(
         THREE.MathUtils.clamp(origin.x + Math.cos(angle) * ring, -this.arena.HALF_W + radius + 1, this.arena.HALF_W - radius - 1),
         Math.max(radius + 0.02, origin.y + ((i % 5) - 2) * 0.06),
@@ -4057,6 +4085,7 @@ export class ArenaEngine {
     const result = this.bowlingGame.addRoll(knocked);
     this.scoreBlue = this.bowlingGame.total;
     this.sportsStatus = result.strike ? 'STRIKE!' : result.spare ? 'SPARE!' : knocked ? `${knocked} PINS DOWN` : 'GUTTER / MISS';
+    this.queuePrivateBallModelRotation();
     this.callbacks.onBallEvent?.('BOWLING ROLL');
     this.emitHudSnapshot(true);
     ball.scored = true;
@@ -4201,6 +4230,8 @@ export class ArenaEngine {
     if (!landed && result !== 'HOME RUN') return false;
     batter.game.record(result);
     this.scoreBlue = batter.game.runs;
+    this.queuePrivateBallModelRotation();
+    this.applyPendingPrivateBallModelRotation();
     this.callbacks.onBallEvent?.('BASEBALL PLAY');
     this.emitHudSnapshot(true);
     ball.scored = true;
@@ -6967,9 +6998,13 @@ export class ArenaEngine {
   }
 
   private resetKickoff(stayMenu = false): void {
-    if (this.primaryBall) this.ball = this.primaryBall;
+    if (this.primaryBall) {
+      this.ball = this.primaryBall;
+      this.primaryBall.mesh.visible = true;
+    }
     this.activePrivateExtraBall = null;
     this.goalBallForCelebration = null;
+    this.applyPendingPrivateBallModelRotation();
     if (isBatSport(this.arenaMode)) {
       this.resetBatSportsRally(stayMenu);
       return;
@@ -7327,6 +7362,7 @@ export class ArenaEngine {
   }
 
   private resetBatSportsRally(stayMenu: boolean): void {
+    this.applyPendingPrivateBallModelRotation();
     this.clearEffects(); this.hideBanner(); this.hideLuckyToast();
     this.batSportsTime = this.batSportsPause = 0; this.batSportsLaunched = false;
     this.tennisContactLock = 0; this.tennisContactCar = -1;
@@ -7361,6 +7397,7 @@ export class ArenaEngine {
     this.batSportsPause = 1.8; this.ball.vel.set(0, 0, 0);
     this.sound.playBeep(true); this.showBanner(`${team.toUpperCase()} POINT`, this.tennisGame.reason, team === 'blue' ? '#38bdf8' : '#fb923c', 1500);
     // Point completion, not every collision: one inventory rotation per point.
+    this.queuePrivateBallModelRotation();
     this.callbacks.onBallEvent?.('TENNIS POINT');
     if (this.tennisGame.ended) this.finishBatSportsMatch();
     this.emitHudSnapshot(true);
@@ -7432,7 +7469,7 @@ export class ArenaEngine {
         this.updateCar(p.car, { ...input, jump: false }, dt, dt, true);
         p.car.pos.x = THREE.MathUtils.clamp(p.car.pos.x, -12, 12); p.car.pos.z = THREE.MathUtils.clamp(p.car.pos.z, 35, 61);
         p.car.pos.y = 1.05; p.car.vel.y = 0; p.car.grounded = true;
-        if (p.step(dt, swing)) { this.callbacks.onBallEvent?.('BASEBALL PLAY'); this.sound.playBeep(true); this.emitHudSnapshot(true); }
+        if (p.step(dt, swing)) { this.queuePrivateBallModelRotation(); this.applyPendingPrivateBallModelRotation(); this.callbacks.onBallEvent?.('BASEBALL PLAY'); this.sound.playBeep(true); this.emitHudSnapshot(true); }
       }
       this.ball.shadowRing.position.set(this.ball.pos.x, 0.09, this.ball.pos.z);
       this.scoreBlue = p.game.runs; this.scoreOrange = Math.max(0, ...this.baseballContestants.slice(1).map((p) => p.game.runs));
@@ -7638,11 +7675,12 @@ export class ArenaEngine {
     this.ball.vel.set(0, 0, 0); this.sound.playBeep(true);
     this.showBanner(label, result.scorer === null ? 'OWN SECTOR / NEUTRAL HUB · −1 POINT (MIN 0)' : `LANDED IN ${SPORTS_RIVALS[defender!]}’S SECTOR`, '#fbbf24', 1800);
     if (volleyFfaWinner(this.sportsFfaScores) !== null) this.finishSportsMatch();
-    else { this.sportsPause = 2.2; this.callbacks.onGoalScored?.('blue'); }
+    else { this.sportsPause = 2.2; this.notifyGoalScored('blue'); }
     this.emitHudSnapshot(true);
   }
 
   private resetSportsRally(stayMenu: boolean): void {
+    this.applyPendingPrivateBallModelRotation();
     const world = this.sportsWorld;
     if (!world) return;
     this.clearEffects(); this.hideBanner(); this.hideLuckyToast();
@@ -7755,7 +7793,7 @@ export class ArenaEngine {
       this.finishSportsMatch();
     } else {
       this.sportsPause = 2.2;
-      this.callbacks.onGoalScored?.(team);
+      this.notifyGoalScored(team);
     }
     this.emitHudSnapshot(true);
   }
@@ -7874,7 +7912,7 @@ export class ArenaEngine {
     this.showBanner(this.sportsStatus, `CONFIRMED SCORE ${this.scoreBlue} · STRIKES/SPARES INCLUDE BONUS ROLLS`, '#fbbf24', 2000);
     this.ball.vel.set(0, 0, 0);
     this.sportsPause = 2.5;
-    this.callbacks.onGoalScored?.('blue');
+    this.notifyGoalScored('blue');
     this.emitHudSnapshot(true);
   }
 
@@ -7954,6 +7992,11 @@ export class ArenaEngine {
         this.sound.playBeep(false);
       }
     }
+  }
+
+  private notifyGoalScored(team: TeamId): void {
+    this.queuePrivateBallModelRotation();
+    this.callbacks.onGoalScored?.(team);
   }
 
   private onGoalScored(team: TeamId, scoredHoopFloor?: number): void {
@@ -8051,12 +8094,14 @@ export class ArenaEngine {
     );
     this.phase = 'goal';
     this.phaseTimer = 3.0;
-    this.callbacks.onGoalScored?.(team);
+    this.notifyGoalScored(team);
     this.emitHudSnapshot(true);
   }
 
   private endMatch(): void {
     this.phase = 'over';
+    if (this.primaryBall) this.primaryBall.mesh.visible = true;
+    this.syncPrivateBallInstances();
     this.matchRunning = false;
     this.hideBanner();
     this.hideLuckyToast();
@@ -10157,12 +10202,13 @@ export class ArenaEngine {
     }
 
     if (this.phase === 'play') this.updatePrivateExtraBalls(simDt);
+    if (this.phase === 'goal' || this.phase === 'replay') this.syncPrivateBallInstances();
     const netBalls = this.netBallStates();
     this.blueNet?.step(simDt, netBalls, this.cars);
     this.orangeNet?.step(simDt, netBalls, this.cars);
     this.hoopsNet?.step(simDt, netBalls, this.cars);
     this.updateEffects(simDt);
-    this.updateCamera(rawDt);
+    this.withGoalBall(() => this.updateCamera(rawDt));
     this.updatePadsAndToasts(rawDt);
     if (this.phase === 'play' || this.phase === 'goal' || this.phase === 'countdown' && (this.arenaMode === 'car_bowling' && this.isSportsFfa() || this.arenaMode === 'car_baseball')) {
       this.syncCarInstances();
