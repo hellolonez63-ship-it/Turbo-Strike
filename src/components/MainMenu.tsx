@@ -65,6 +65,7 @@ const sports = new Set<ArenaMode>([
   "hoops",
   "hoops_tower",
   "superfast_hoops",
+  "pinch_challenge",
   "car_bowling",
   "volleycar",
   "car_tennis",

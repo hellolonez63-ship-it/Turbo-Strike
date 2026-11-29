@@ -42,6 +42,7 @@ export type ArenaMode =
   | 'superfast_hoops'
   | 'quad_chaos'
   | 'hyper_pinball'
+  | 'pinch_challenge'
   | 'car_bowling'
   | 'volleycar'
   | 'car_tennis'
@@ -546,4 +547,12 @@ export interface HudSnapshot {
   sports?: SportsHud | null;
   batSports?: BatSportsHud | null;
   mystery?: import('./mysteryModes').MysteryHud | null;
+  pinch?: {
+    active: boolean;
+    currentDistance: number;
+    bestDistance: number;
+    lastDistance: number;
+    lastPeakKph: number;
+    bestPeakKph: number;
+  } | null;
 }

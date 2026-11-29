@@ -101,7 +101,7 @@ test("every extra arena is reachable; filters partition the entire extra-mode ca
     );
     total += count;
   }
-  assert.equal(total, 20);
+  assert.equal(total, ARENA_MODES.length - 1);
   for (const a of ARENA_MODES)
     assert.ok(
       existsSync(new URL(`../public${menuArenaImage(a.id)}`, import.meta.url)),

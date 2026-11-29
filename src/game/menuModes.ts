@@ -97,6 +97,14 @@ export const ARENA_MODES: Array<{
     activeClass: "border-cyan-300 bg-cyan-500/20 text-white",
     tagActiveClass: "bg-cyan-500/30 text-cyan-200",
   },
+  {
+    id: "pinch_challenge",
+    name: "PINCH CHALLENGE",
+    sub: "Custom pinch court · You + AI squeeze the ball · Track distance and peak speed",
+    tag: "TRAINING",
+    activeClass: "border-amber-300 bg-amber-500/20 text-white",
+    tagActiveClass: "bg-amber-500/30 text-amber-200",
+  },
   ...MYSTERY_MODES.map((id, i) => ({
     id,
     name: `MYSTERY ${i + 1}`,

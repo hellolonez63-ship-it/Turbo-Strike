@@ -1,7 +1,7 @@
 import { MenuShowroom } from './menuShowroom';
 import { GOAL_EXPLOSIONS, WHEEL_STYLES } from './garageCatalog';
 import { applyImpactAngularImpulse } from './ballPhysics';
-import { avoidTennisServeLane, predictAiIntercept, recoverAiMotion, tennisChaser, tennisCoverTarget } from './aiMovement';
+import { avoidTennisServeLane, driveToTarget, predictAiIntercept, recoverAiMotion, tennisChaser, tennisCoverTarget } from './aiMovement';
 import { difficultyProfile, difficultyAimError, parseDifficulty, tuneAiControls, type AiDifficulty } from './difficulty';
 import * as THREE from 'three';
 import { BaseballContestant, baseballFieldX, BASEBALL_PITCHES, isBatSport, opposite, TENNIS_FORMATS, TENNIS_NET_HEIGHT, TennisGame } from './batSports';
@@ -379,6 +379,20 @@ export class ArenaEngine {
   private scoreOrange = 0;
   private timeLeft = MATCH_DURATION;
   private overtime = false;
+  private pinchFirstHitCar = -1;
+  private pinchFirstHitAt = -Infinity;
+  private pinchFirstHitPos = new THREE.Vector3();
+  private pinchLaunchOrigin = new THREE.Vector3();
+  private pinchAttemptActive = false;
+  private pinchAttemptElapsed = 0;
+  private pinchQuietElapsed = 0;
+  private pinchCurrentDistance = 0;
+  private pinchAttemptPeakKph = 0;
+  private pinchLastDistance = 0;
+  private pinchLastPeakKph = 0;
+  private pinchBestDistance = 0;
+  private pinchBestPeakKph = 0;
+  private pinchResetTimer = 0;
   private matchRunning = false;
   private phase: GamePhase = 'menu';
   private phaseTimer = 0;
@@ -435,7 +449,7 @@ export class ArenaEngine {
   private goalStaticGroup: THREE.Group | null = null;
   private arenaShellGroup: THREE.Group | null = null;
   private boostPadGroup: THREE.Group | null = null;
-  private builtMapKind: 'standard' | 'tower' | 'hoops' | 'hoops_tower' | 'pinball' | null = null;
+  private builtMapKind: 'standard' | 'tower' | 'hoops' | 'hoops_tower' | 'pinball' | 'pinch' | null = null;
   private pinballBumpers: Array<{
     pos: THREE.Vector3;
     radius: number;
@@ -694,6 +708,7 @@ export class ArenaEngine {
   }
 
   setTeamSize(mode: TeamSize): void {
+    if (this.arenaMode === 'pinch_challenge') mode = '1v1';
     if (this.arenaMode === 'car_baseball') mode = '11p';
     else if (this.arenaMode === 'car_tennis') mode = TENNIS_FORMATS.includes(mode) ? mode : '1v1';
     else if (isSportsMode(this.arenaMode)) mode = mode === '11p' ? '11p' : '1v1';
@@ -775,7 +790,8 @@ export class ArenaEngine {
     this.sportsPlayerPaused = false;
     this.kickoffBallSeq++;
     this.clearPendingKickoffModel();
-    if (mode === 'car_baseball') this.gameMode = '11p';
+    if (mode === 'pinch_challenge') this.gameMode = '1v1';
+    else if (mode === 'car_baseball') this.gameMode = '11p';
     else if (mode === 'car_tennis') this.gameMode = TENNIS_FORMATS.includes(this.gameMode) ? this.gameMode : '1v1';
     else if (isSportsMode(mode) && !wasSports) this.gameMode = '11p';
     else if (!isSportsMode(mode) && this.gameMode === '11p') this.gameMode = '1v1';
@@ -831,6 +847,7 @@ export class ArenaEngine {
       'superfast_hoops',
       'quad_chaos',
       'hyper_pinball',
+      'pinch_challenge',
       ...MYSTERY_MODES,
       'car_bowling',
       'volleycar',
@@ -947,6 +964,20 @@ export class ArenaEngine {
     }
     this.scoreBlue = 0;
     this.scoreOrange = 0;
+    if (this.arenaMode === 'pinch_challenge') {
+      this.pinchFirstHitCar = -1;
+      this.pinchFirstHitAt = -Infinity;
+      this.pinchAttemptActive = false;
+      this.pinchAttemptElapsed = 0;
+      this.pinchQuietElapsed = 0;
+      this.pinchCurrentDistance = 0;
+      this.pinchAttemptPeakKph = 0;
+      this.pinchLastDistance = 0;
+      this.pinchLastPeakKph = 0;
+      this.pinchBestDistance = 0;
+      this.pinchBestPeakKph = 0;
+      this.pinchResetTimer = 0;
+    }
     this.lastTowerScoredFloor = 0;
     this.timeLeft = MATCH_DURATION;
     this.overtime = false;
@@ -2567,6 +2598,7 @@ export class ArenaEngine {
   private hasInfBoostMode(): boolean {
     return (
       this.hasPrivateMutation('infinite_boost') ||
+      this.arenaMode === 'pinch_challenge' ||
       isSportsMode(this.arenaMode) || isBatSport(this.arenaMode) || isMysteryMode(this.arenaMode) ||
       this.isTowerLikeMode() ||
       this.arenaMode === 'quad_chaos' ||
@@ -2889,6 +2921,7 @@ export class ArenaEngine {
     const mega = this.isMegaGoalMode();
     const isTowerLike = this.isTowerLikeMode();
     const isHoops = this.arenaMode === 'hoops' || this.arenaMode === 'superfast_hoops';
+    const isPinchChallenge = this.arenaMode === 'pinch_challenge';
     const isQuad = this.arenaMode === 'quad_chaos';
     const isPinball = this.isPinballMode();
     if (isTowerLike) {
@@ -2919,6 +2952,15 @@ export class ArenaEngine {
       this.arena.GOAL_HALF_W = Math.min(this.arena.HALF_W - this.arena.CORNER_R - 2, 18 + g * 5.5);
       this.arena.GOAL_H = Math.min(this.arena.HEIGHT - 2, 14 + g * 3.5);
       this.arena.GOAL_DEPTH = Math.min(40, 13 + g * 2.0);
+    } else if (isPinchChallenge) {
+      this.arena.HALF_W = 44;
+      this.arena.HALF_L = 118;
+      this.arena.HEIGHT = 34;
+      this.arena.CORNER_R = 12;
+      this.arena.RAMP_R = 6;
+      this.arena.GOAL_HALF_W = 13;
+      this.arena.GOAL_H = 14;
+      this.arena.GOAL_DEPTH = 16;
     } else {
       this.arena.HALF_W = 52;
       this.arena.HALF_L = 82;
@@ -2935,16 +2977,18 @@ export class ArenaEngine {
         : Math.max(450, this.arena.HALF_L * 5 + this.arena.HEIGHT * 2);
       this.camera.updateProjectionMatrix();
     }
-    const targetMapKind: 'standard' | 'tower' | 'hoops' | 'hoops_tower' | 'pinball' =
+    const targetMapKind: 'standard' | 'tower' | 'hoops' | 'hoops_tower' | 'pinball' | 'pinch' =
       this.arenaMode === 'tower'
         ? 'tower'
         : this.arenaMode === 'hoops' || this.arenaMode === 'superfast_hoops'
           ? 'hoops'
           : this.arenaMode === 'hoops_tower'
             ? 'hoops_tower'
-            : isPinball
-              ? 'pinball'
-              : 'standard';
+            : isPinchChallenge
+              ? 'pinch'
+              : isPinball
+                ? 'pinball'
+                : 'standard';
     if (forceShellRebuild || this.builtMapKind !== targetMapKind) {
       this.rebuildArenaShell(targetMapKind);
     }
@@ -3870,6 +3914,11 @@ export class ArenaEngine {
       const name = orangeNames[i] ?? `ORANGE-${i + 1}`;
       const model = CAR_CATALOG[(i + 2) % CAR_CATALOG.length].id;
       this.cars.push(this.createCar(idx++, id, name, 'orange', false, model));
+    }
+    if (this.arenaMode === 'pinch_challenge' && this.cars[1]) {
+      this.cars[1].team = 'blue';
+      this.cars[1].name = 'PINCH AI';
+      this.cars[1].aiRole = 'striker';
     }
     if (this.carReplayPool.length > 0 && this.carReplayPool[0].cars.length !== this.cars.length * 7) {
       this.carReplayPool = [];
@@ -5509,6 +5558,10 @@ export class ArenaEngine {
   }
 
   private getAIInput(car: CarState): CarInput {
+    if (this.arenaMode === 'pinch_challenge' && !car.isPlayer) {
+      if (this.pinchAttemptActive || this.pinchResetTimer > 0) return IDLE_CAR_INPUT;
+      return driveToTarget(car, this.ball.pos.x, this.ball.pos.z, false, 64);
+    }
     // Time-slice AI steering decisions in massive swarm modes (4x–16x less AI CPU)
     const carCount = this.cars.length;
     if (carCount > 300 && car.aiInputReady) {
@@ -6581,6 +6634,7 @@ export class ArenaEngine {
               (carCount > 400 && this.carBallHitStamp[car.idx] === this.simFrameCounter));
           if (vn < 0 && !botThrottled) {
             carBounced = true;
+            if (this.arenaMode === 'pinch_challenge') this.recordPinchContact(car);
             frameBounces++;
             this.carBallHitStamp[car.idx] = this.simFrameCounter;
             if (!goalNow) this.ballHitCarThisFrame = true;
@@ -7261,6 +7315,16 @@ export class ArenaEngine {
     this.replaySoundCursor = 0;
     this.lastReplayHitSoundT = -1;
     this.lastLiveHitSoundT = -1;
+    if (this.arenaMode === 'pinch_challenge') {
+      this.pinchFirstHitCar = -1;
+      this.pinchFirstHitAt = -Infinity;
+      this.pinchAttemptActive = false;
+      this.pinchAttemptElapsed = 0;
+      this.pinchQuietElapsed = 0;
+      this.pinchCurrentDistance = 0;
+      this.pinchAttemptPeakKph = 0;
+      this.pinchResetTimer = 0;
+    }
     this.carBallHitStamp.fill(0);
     this.ballHitCarThisFrame = false;
     this.playElapsed = 0;
@@ -7472,6 +7536,15 @@ export class ArenaEngine {
       c.wheelSpin = 0;
       c.steerVisual = 0;
     }
+    if (this.arenaMode === 'pinch_challenge' && !stayMenu && this.playerCar && this.cars[1]) {
+      this.playerCar.pos.set(-9, 1.05, -18);
+      this.playerCar.quat.setFromAxisAngle(_yAxis, -2.62);
+      this.playerCar.boost = 100;
+      this.cars[1].team = 'blue';
+      this.cars[1].pos.set(9, 1.05, -18);
+      this.cars[1].quat.setFromAxisAngle(_yAxis, 2.62);
+      this.cars[1].boost = 100;
+    }
     this.syncCarInstances();
 
     this.boostPads.forEach((p) => {
@@ -7488,6 +7561,71 @@ export class ArenaEngine {
       this.lastCountdownInt = 4;
     }
     this.emitHudSnapshot(true);
+  }
+
+  private recordPinchContact(car: CarState): void {
+    if (car.team !== 'blue' || this.pinchAttemptActive || this.pinchResetTimer > 0) return;
+    const now = this.playElapsed;
+    if (
+      this.pinchFirstHitCar < 0 ||
+      car.idx === this.pinchFirstHitCar ||
+      now - this.pinchFirstHitAt > 0.85
+    ) {
+      if (car.idx !== this.pinchFirstHitCar || now - this.pinchFirstHitAt > 0.85) {
+        this.pinchFirstHitCar = car.idx;
+        this.pinchFirstHitAt = now;
+        this.pinchFirstHitPos.copy(this.ball.pos);
+      }
+      return;
+    }
+
+    this.pinchLaunchOrigin.copy(this.pinchFirstHitPos);
+    this.pinchAttemptActive = true;
+    this.pinchAttemptElapsed = 0;
+    this.pinchQuietElapsed = 0;
+    this.pinchCurrentDistance = this.pinchLaunchOrigin.distanceTo(this.ball.pos);
+    this.pinchAttemptPeakKph = Math.round(this.ball.vel.length() * 2.2);
+    this.pinchFirstHitCar = -1;
+    this.showBanner('PINCH!', 'YOU + AI · FOLLOW THE BALL', '#fbbf24', 1100);
+  }
+
+  private updatePinchChallenge(dt: number): void {
+    if (this.arenaMode !== 'pinch_challenge') return;
+    if (this.pinchResetTimer > 0) {
+      this.pinchResetTimer = Math.max(0, this.pinchResetTimer - dt);
+      if (this.pinchResetTimer === 0 && this.phase === 'play') this.resetKickoff(false);
+      return;
+    }
+    if (!this.pinchAttemptActive) return;
+
+    this.pinchAttemptElapsed += dt;
+    this.pinchCurrentDistance = Math.max(
+      this.pinchCurrentDistance,
+      this.pinchLaunchOrigin.distanceTo(this.ball.pos),
+    );
+    this.pinchAttemptPeakKph = Math.max(this.pinchAttemptPeakKph, Math.round(this.ball.vel.length() * 2.2));
+    this.pinchQuietElapsed = this.ball.vel.length() < 6
+      ? this.pinchQuietElapsed + dt
+      : 0;
+    if (this.pinchAttemptElapsed >= 9 || this.pinchAttemptElapsed > 0.8 && this.pinchQuietElapsed >= 0.8) {
+      this.pinchLastDistance = Math.round(this.pinchCurrentDistance * 10) / 10;
+      this.pinchLastPeakKph = this.pinchAttemptPeakKph;
+      if (this.pinchLastDistance > this.pinchBestDistance) {
+        this.pinchBestDistance = this.pinchLastDistance;
+        this.pinchBestPeakKph = this.pinchLastPeakKph;
+      } else if (this.pinchLastDistance === this.pinchBestDistance) {
+        this.pinchBestPeakKph = Math.max(this.pinchBestPeakKph, this.pinchLastPeakKph);
+      }
+      this.pinchAttemptActive = false;
+      this.pinchFirstHitCar = -1;
+      this.pinchResetTimer = 2.2;
+      this.showBanner(
+        `PINCH · ${this.pinchLastDistance.toFixed(1)} M`,
+        `PEAK ${this.pinchLastPeakKph} KPH · BEST ${this.pinchBestDistance.toFixed(1)} M`,
+        '#fbbf24',
+        2100,
+      );
+    }
   }
 
   private disposeBaseballContestants(): void {
@@ -8124,6 +8262,7 @@ export class ArenaEngine {
   }
 
   private checkGoal(): void {
+    if (this.arenaMode === 'pinch_challenge') return;
     if (this.phase !== 'play' || isSportsMode(this.arenaMode) || isBatSport(this.arenaMode) || this.mysteryMatch?.closedGoals) return;
     if (this.isHoopMode()) {
       if (this.ball.vel.y >= -0.2) return;
@@ -10146,7 +10285,9 @@ export class ArenaEngine {
       (superfast ? this.ballMaxSpeed : isPinball ? 220 : isTower ? TOWER_BALL_MAX_SPEED : BASE_BALL_MAX_SPEED) * 2.2,
     );
     let ballReadout = `BALL: ${ballKph} KPH · MAX: ${capKph} KPH`;
-    if (this.arenaMode === 'supergiant' && this.ball) {
+    if (this.arenaMode === 'pinch_challenge') {
+      ballReadout = `PINCH LAB · ${this.pinchAttemptActive ? `${this.pinchCurrentDistance.toFixed(1)} M RUNNING` : `${this.pinchLastDistance.toFixed(1)} M LAST`} · ${this.pinchBestDistance.toFixed(1)} M BEST · ${ballKph} KPH`;
+    } else if (this.arenaMode === 'supergiant' && this.ball) {
       ballReadout = `BALL: ${ballKph} KPH · CAP: ${capKph} KPH · SIZE: ${(this.ball.radius / BASE_BALL_R).toFixed(1)}x (NO LIMIT)`;
     } else if (this.arenaMode === 'quad_chaos' && this.ball) {
       const arenaPct = Math.round((this.arena.HALF_W / 54 - 1) * 100);
@@ -10195,6 +10336,14 @@ export class ArenaEngine {
       webglError: this.webglError,
       gocar: null,
       mystery: this.mysteryMatch?.hud() ?? null,
+      pinch: this.arenaMode === 'pinch_challenge' ? {
+        active: this.pinchAttemptActive,
+        currentDistance: Math.round(this.pinchCurrentDistance * 10) / 10,
+        bestDistance: this.pinchBestDistance,
+        lastDistance: this.pinchLastDistance,
+        lastPeakKph: this.pinchLastPeakKph,
+        bestPeakKph: this.pinchBestPeakKph,
+      } : null,
       batSports: isBatSport(this.arenaMode) ? this.getBatSportsHud() : null,
       sports: isSportsMode(this.arenaMode) ? {
         mode: this.arenaMode,
@@ -10310,15 +10459,17 @@ export class ArenaEngine {
           this.simFrameCounter++;
           this.updateGocarSimulation(simDt);
         } else {
-          if (this.overtime) {
-            this.timeLeft += rawDt;
-          } else if ((this.timeLeft -= rawDt) <= 0) {
-            this.timeLeft = 0;
-            if (this.scoreBlue === this.scoreOrange) {
-              this.overtime = true;
-              this.showBanner('OVERTIME!', 'NEXT GOAL WINS', '#ffdd55', 1600);
-            } else {
-              this.endMatch();
+          if (this.arenaMode !== 'pinch_challenge') {
+            if (this.overtime) {
+              this.timeLeft += rawDt;
+            } else if ((this.timeLeft -= rawDt) <= 0) {
+              this.timeLeft = 0;
+              if (this.scoreBlue === this.scoreOrange) {
+                this.overtime = true;
+                this.showBanner('OVERTIME!', 'NEXT GOAL WINS', '#ffdd55', 1600);
+              } else {
+                this.endMatch();
+              }
             }
           }
           this.playElapsed += simDt;
@@ -10355,6 +10506,7 @@ export class ArenaEngine {
             });
           }
           this.updateBall(simDt);
+          this.updatePinchChallenge(simDt);
           this.recordReplayFrame(true);
         }
       } else if (this.phase === 'goal') {
@@ -10472,7 +10624,7 @@ export class ArenaEngine {
     this.scene.remove(group);
   }
 
-  private rebuildArenaShell(mapKind: 'standard' | 'tower' | 'hoops' | 'hoops_tower' | 'pinball'): void {
+  private rebuildArenaShell(mapKind: 'standard' | 'tower' | 'hoops' | 'hoops_tower' | 'pinball' | 'pinch'): void {
     this.disposeGroupResources(this.arenaShellGroup);
     this.disposeGroupResources(this.boostPadGroup);
     this.arenaShellGroup = new THREE.Group();
@@ -10485,6 +10637,7 @@ export class ArenaEngine {
     const isTower = mapKind === 'tower' || mapKind === 'hoops_tower';
     const isHoop = mapKind === 'hoops' || mapKind === 'hoops_tower';
     const isPinball = mapKind === 'pinball';
+    const isPinch = mapKind === 'pinch';
 
     if (isTower) {
       this.scene.background = new THREE.Color(isHoop ? 0x100806 : 0x060416);
@@ -10505,9 +10658,9 @@ export class ArenaEngine {
     } else {
       const shW = Math.max(85, this.arena.HALF_W + 30);
       const shL = Math.max(105, this.arena.HALF_L + 28);
-      this.scene.background = new THREE.Color(isPinball ? 0x090418 : isHoop ? 0x0c0914 : 0x040712);
+      this.scene.background = new THREE.Color(isPinball ? 0x090418 : isPinch ? 0x06121c : isHoop ? 0x0c0914 : 0x040712);
       this.scene.fog = new THREE.FogExp2(
-        isPinball ? 0x0b051f : isHoop ? 0x0f0b18 : 0x050918,
+        isPinball ? 0x0b051f : isPinch ? 0x06121c : isHoop ? 0x0f0b18 : 0x050918,
         this.arena.HALF_W > 75 ? 0.0014 : 0.0032,
       );
       this.mainLight.position.set(25, Math.max(68, this.arena.HEIGHT + 30), 30);
@@ -10669,6 +10822,46 @@ export class ArenaEngine {
       pCtx.strokeRect(280, 10, 464, 130);
       pCtx.strokeStyle = 'rgba(56,189,248,0.9)';
       pCtx.strokeRect(280, 884, 464, 130);
+    } else if (isPinch) {
+      for (let i = 0; i < 32; i++) {
+        pCtx.fillStyle = i % 2 === 0 ? '#102536' : '#112a3c';
+        pCtx.fillRect(0, i * 32, 1024, 32);
+      }
+      pCtx.strokeStyle = 'rgba(125,211,252,0.12)';
+      pCtx.lineWidth = 2;
+      for (let x = 0; x <= 1024; x += 64) {
+        pCtx.beginPath(); pCtx.moveTo(x, 0); pCtx.lineTo(x, 1024); pCtx.stroke();
+      }
+      pCtx.strokeStyle = 'rgba(255,255,255,0.16)';
+      pCtx.setLineDash([12, 14]);
+      for (let y = 80; y < 1000; y += 112) {
+        pCtx.beginPath(); pCtx.moveTo(90, y); pCtx.lineTo(934, y); pCtx.stroke();
+      }
+      pCtx.setLineDash([]);
+      pCtx.lineWidth = 9;
+      pCtx.strokeStyle = 'rgba(56,189,248,0.9)';
+      pCtx.beginPath(); pCtx.moveTo(160, 940); pCtx.lineTo(512, 650); pCtx.stroke();
+      pCtx.strokeStyle = 'rgba(251,191,36,0.9)';
+      pCtx.beginPath(); pCtx.moveTo(864, 940); pCtx.lineTo(512, 650); pCtx.stroke();
+      pCtx.strokeStyle = '#ffffff';
+      pCtx.lineWidth = 5;
+      pCtx.beginPath(); pCtx.arc(512, 650, 72, 0, Math.PI * 2); pCtx.stroke();
+      pCtx.fillStyle = 'rgba(251,191,36,0.3)';
+      pCtx.beginPath(); pCtx.arc(512, 650, 22, 0, Math.PI * 2); pCtx.fill();
+      pCtx.strokeStyle = 'rgba(56,189,248,0.7)';
+      pCtx.lineWidth = 5;
+      for (let y = 120; y < 970; y += 160) {
+        pCtx.beginPath(); pCtx.moveTo(370, y); pCtx.lineTo(654, y); pCtx.stroke();
+      }
+      pCtx.fillStyle = '#e2e8f0';
+      pCtx.font = 'bold 42px sans-serif';
+      pCtx.textAlign = 'center';
+      pCtx.fillText('PINCH LAB', 512, 94);
+      pCtx.font = 'bold 24px sans-serif';
+      pCtx.fillStyle = '#7dd3fc';
+      pCtx.fillText('YOU', 220, 880);
+      pCtx.fillStyle = '#fbbf24';
+      pCtx.fillText('AI', 804, 880);
     } else {
       for (let i = 0; i < 16; i++) {
         pCtx.fillStyle = i % 2 === 0 ? '#113a2d' : '#144435';
