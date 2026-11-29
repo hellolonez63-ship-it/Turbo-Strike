@@ -3922,11 +3922,40 @@ export class ArenaEngine {
     this.privateExtraBallRotationPending = true;
   }
 
+  private applyPrivateBallRotationTint(): void {
+    const hueFor = (index: number) => ((index + this.privateExtraBallModelRotation) * 0.61803398875) % 1;
+    if (this.primaryBall && !this.primaryBall.customModel) {
+      this.primaryBall.defaultMesh.material.color.setHSL(hueFor(-1), 0.66, 0.78);
+    }
+    for (let i = 0; i < this.privateExtraBalls.length; i++) {
+      const ball = this.privateExtraBalls[i];
+      const hue = hueFor(i);
+      const tint = new THREE.Color().setHSL(hue, 0.72, 0.78);
+      if (ball.state.customModel) {
+        ball.state.customModel.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+            if (!material.userData.privateBallOwnedMaterial) continue;
+            const baseColor = material.userData.privateBallBaseColor as THREE.Color | undefined;
+            const color = (material as THREE.MeshStandardMaterial).color;
+            if (!color) continue;
+            if (baseColor) color.copy(baseColor).multiply(tint);
+            else color.copy(tint);
+          }
+        });
+      } else {
+        ball.defaultMesh.material.color.setHSL(hue, 0.72, 0.62);
+      }
+    }
+  }
+
   private applyPendingPrivateBallModelRotation(): void {
     if (!this.privateExtraBallRotationPending) return;
     this.privateExtraBallRotationPending = false;
     this.privateExtraBallModelRotation = (this.privateExtraBallModelRotation + 1) % 360;
-    if (!this.privateMatchSettings?.enabled || this.isGocarMode()) return;
+    if (!this.privateMatchSettings?.enabled || this.isGocarMode() || this.privateMatchSettings.ballCount <= 1) return;
+    this.applyPrivateBallRotationTint();
     const count = Math.min(this.privateExtraBalls.length, this.privateMatchSettings.ballCount - 1);
     for (let i = 0; i < count; i++) {
       const ball = this.privateExtraBalls[i];
@@ -3988,7 +4017,10 @@ export class ArenaEngine {
         const cloneMaterial = (material: THREE.Material): THREE.Material => {
           const cloned = material.clone();
           const standard = cloned as THREE.MeshStandardMaterial;
-          if (standard.color) standard.color.multiply(tint);
+          if (standard.color) {
+            cloned.userData.privateBallBaseColor = standard.color.clone();
+            standard.color.multiply(tint);
+          }
           cloned.userData.privateBallOwnedMaterial = true;
           return cloned;
         };

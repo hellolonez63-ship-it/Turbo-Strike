@@ -157,11 +157,25 @@ test('private multiballs assign distinct Drive models across the full loaded poo
   for (const ball of balls) await assign(ball);
   const firstRotation = balls.map((ball) => ball.modelId);
   assert.deepEqual(firstRotation, ['drive-model-1', 'drive-model-2', 'drive-model-3', 'drive-model-4', 'drive-model-5']);
+  const currentTint = (ball: typeof balls[number]) => {
+    let hex = '';
+    ball.state.customModel?.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh && !hex) {
+        const material = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+        hex = (material as THREE.MeshStandardMaterial).color.getHexString();
+      }
+    });
+    return hex;
+  };
+  const initialTints = balls.map(currentTint);
   for (const ball of balls) ball.loadingModel = true;
   const queueRotation = (engine as unknown as { queuePrivateBallModelRotation: () => void }).queuePrivateBallModelRotation.bind(engine);
   const applyRotation = (engine as unknown as { applyPendingPrivateBallModelRotation: () => void }).applyPendingPrivateBallModelRotation.bind(engine);
   queueRotation(); applyRotation();
   assert.equal((engine as unknown as { privateExtraBallModelRotation: number }).privateExtraBallModelRotation, 1);
+  const rotatedTints = balls.map(currentTint);
+  assert.ok(rotatedTints.every((color, i) => color !== initialTints[i]), 'every extra ball tint should rotate together');
   for (const ball of balls) { ball.loadingModel = false; await assign(ball); }
   assert.deepEqual(balls.map((ball) => ball.modelId), ['drive-model-2', 'drive-model-3', 'drive-model-4', 'drive-model-5', 'drive-model-0']);
   assert.ok(balls.every((ball) => ball.mesh.children[0].userData.sharedTemplate === true));
