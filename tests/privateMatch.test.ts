@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
 import { ArenaEngine } from '../src/game/arenaEngine';
-import { clampPrivateBallCount, normalizePrivateMatchSettings, PRIVATE_BALL_PRESETS, PRIVATE_MATCH_MAX_BALLS } from '../src/game/privateMatch';
+import { clampPrivateBallCount, getHoopScoreRadius, normalizePrivateMatchSettings, PRIVATE_BALL_PRESETS, PRIVATE_MATCH_MAX_BALLS, PRIVATE_MUTATIONS } from '../src/game/privateMatch';
 import { TennisGame } from '../src/game/batSports';
 import { BowlingGame } from '../src/game/sportsRules';
 
@@ -33,12 +33,19 @@ test('private match settings deduplicate known mutations and retain the selected
     enabled: true,
     mode: 'hoops_tower',
     ballCount: 25,
-    mutations: ['moon_gravity', 'moon_gravity', 'super_bounce', 'unknown_mutation'] as never[],
+    mutations: ['moon_gravity', 'moon_gravity', 'super_bounce', 'curveball', 'unknown_mutation'] as never[],
   });
   assert.equal(settings.enabled, true);
   assert.equal(settings.mode, 'hoops_tower');
   assert.equal(settings.ballCount, 25);
-  assert.deepEqual(settings.mutations, ['moon_gravity', 'super_bounce']);
+  assert.deepEqual(settings.mutations, ['moon_gravity', 'super_bounce', 'curveball']);
+  assert.equal(PRIVATE_MUTATIONS.length, 16);
+  assert.ok(PRIVATE_MUTATIONS.some(({ id }) => id === 'giant_ball'));
+  assert.ok(PRIVATE_MUTATIONS.some(({ id }) => id === 'zero_gravity'));
+  const superGiantRadius = 12.5;
+  assert.equal(getHoopScoreRadius(superGiantRadius, 9.5, 0.65), 0);
+  assert.equal(getHoopScoreRadius(superGiantRadius, 11.5, 0.72), 0);
+  assert.ok(getHoopScoreRadius(3.1, 9.5, 0.65) > 0);
 });
 
 test('a private soccer-mode ball crossing the goal plane uses the normal scoring path', () => {
