@@ -52,6 +52,35 @@ export function recoverAiMotion(car: CarState, input: CarInput, dt: number, out:
   return input;
 }
 
+/** Extend the shared short-horizon ball prediction to a car's likely arrival time. */
+export function predictAiIntercept(
+  predictedBall: THREE.Vector3,
+  predictedVelocity: THREE.Vector3,
+  carPosition: THREE.Vector3,
+  carSpeed: number,
+  gravity: number,
+  anticipation: number,
+  bounds: { minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number },
+  out: THREE.Vector3,
+): THREE.Vector3 {
+  const distance = predictedBall.distanceTo(carPosition);
+  const arrival = THREE.MathUtils.clamp(
+    distance / Math.max(26, 31 + Math.min(36, carSpeed) * 0.2) * anticipation,
+    0.56,
+    1.25,
+  );
+  const extraTime = arrival - 0.56;
+  out.set(
+    predictedBall.x + predictedVelocity.x * extraTime,
+    predictedBall.y + predictedVelocity.y * extraTime - 0.5 * gravity * extraTime * extraTime,
+    predictedBall.z + predictedVelocity.z * extraTime,
+  );
+  out.x = THREE.MathUtils.clamp(out.x, bounds.minX, bounds.maxX);
+  out.y = THREE.MathUtils.clamp(out.y, bounds.minY, bounds.maxY);
+  out.z = THREE.MathUtils.clamp(out.z, bounds.minZ, bounds.maxZ);
+  return out;
+}
+
 /** Receiving team is known at contact, before the ball crosses the net. */
 export function tennisCoverTarget(slot: number, perTeam: number, side: number, ballX: number, ballDepth: number): { x: number; z: number } {
   const cols = Math.min(4, perTeam);

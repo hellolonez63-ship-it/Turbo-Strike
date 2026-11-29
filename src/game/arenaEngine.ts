@@ -1,6 +1,6 @@
 import { MenuShowroom } from './menuShowroom';
 import { GOAL_EXPLOSIONS, WHEEL_STYLES } from './garageCatalog';
-import { avoidTennisServeLane, recoverAiMotion, tennisChaser, tennisCoverTarget } from './aiMovement';
+import { avoidTennisServeLane, predictAiIntercept, recoverAiMotion, tennisChaser, tennisCoverTarget } from './aiMovement';
 import { difficultyProfile, difficultyAimError, parseDifficulty, tuneAiControls, type AiDifficulty } from './difficulty';
 import * as THREE from 'three';
 import { BaseballContestant, baseballFieldX, BASEBALL_PITCHES, isBatSport, opposite, TENNIS_FORMATS, TENNIS_NET_HEIGHT, TennisGame } from './batSports';
@@ -5355,6 +5355,13 @@ export class ArenaEngine {
       const n = bots.length;
       if (n === 0) continue;
 
+      // In a 2-player squad with one human and one bot, the bot must actively support
+      // the attack instead of being assigned a permanent goalkeeper role.
+      if (totalOnTeam === 2 && n === 1) {
+        setOrder(bots[0], 'striker', 0, 1, true);
+        continue;
+      }
+
       if (totalOnTeam === 1) {
         setOrder(bots[0], 'striker', 0, 1, true);
         continue;
@@ -5523,6 +5530,25 @@ export class ArenaEngine {
     // Use precomputed frame ball prediction (or compute locally if called standalone)
     _pred.copy(this.aiPredBall);
     const difficulty = difficultyProfile(this.aiDifficulty);
+    if (car.aiChallengeBall && !(this.privateMatchSettings?.enabled && this.privateMatchSettings.ballCount > 1)) {
+      predictAiIntercept(
+        this.aiPredBall,
+        this.aiPredVel,
+        car.pos,
+        car.vel.length(),
+        this.mysteryMatch?.gravity ?? 17.5,
+        difficulty.anticipation,
+        {
+          minX: -this.arena.HALF_W + this.ball.radius + 1,
+          maxX: this.arena.HALF_W - this.ball.radius - 1,
+          minY: this.ball.radius,
+          maxY: this.arena.HEIGHT - this.ball.radius - 1,
+          minZ: -this.arena.HALF_L + 2,
+          maxZ: this.arena.HALF_L - 2,
+        },
+        _pred,
+      );
+    }
     _pred.x += difficultyAimError(difficulty, car.idx, this.playElapsed || 0);
     _pred.z += difficultyAimError(difficulty, car.idx + 5, this.playElapsed || 0);
     const aiRole = car.aiRole;
@@ -5832,9 +5858,15 @@ export class ArenaEngine {
         this.ball.pos.y < 14 &&
         dotF > 0.6;
 
-      out.throttle = dotF > -0.22 ? 1 : -1;
+      const forwardSpeed = car.vel.dot(_fwd);
+      const aiTopSpeed = Math.min(66, 55 * difficulty.movement);
+      const desiredSpeed = Math.min(aiTopSpeed, 18 + lenXZ * 1.2);
+      out.throttle = dotF > -0.22
+        ? THREE.MathUtils.clamp((desiredSpeed - forwardSpeed) / 12, -1, 1)
+        : -1;
       out.steer = THREE.MathUtils.clamp(-dotR * 2.5, -1, 1);
-      out.boost = (isTower || car.boost > 8) && dotF > 0.72 && (lenXZ > 14 || wantAerial);
+      const canBoostForRunup = lenXZ > 22 && dotF > 0.78 && forwardSpeed < aiTopSpeed * 0.82;
+      out.boost = (isTower || car.boost > 8) && dotF > 0.72 && (canBoostForRunup || wantAerial);
       out.drift = Math.abs(dotR) > 0.68 && car.vel.lengthSq() > 400;
       out.jump = launchAerial || lowBallShotJump;
       return out;
