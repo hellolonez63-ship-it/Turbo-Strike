@@ -467,7 +467,7 @@ export class ArenaEngine {
   private gocarBallShadowGeometry = new THREE.RingGeometry(GOCAR_BALL_R * 0.72, GOCAR_BALL_R * 1.12, 22);
   private gocarBallShadowMaterials = new Map<number, THREE.MeshBasicMaterial>();
   private gocarDriveTemplates = new TemplateCache<{ root: THREE.Object3D; label: string }>(
-    3, (tpl) => this.disposeObject3D(tpl.root, true),
+    6, (tpl) => this.disposeObject3D(tpl.root, true),
   );
   private gocarDriveSeq = 0;
   private prevSubstepBallPos = new THREE.Vector3();
@@ -654,6 +654,7 @@ export class ArenaEngine {
           : this.getGocarBallCountForMatch();
         for (const contestant of this.gocarContestants) this.setContestantBallCount(contestant, target, contestant.holeIndex);
       } else if (this.privateMatchSettings?.enabled) {
+        this.preloadPrivateDriveBallModels();
         if (this.privateMatchSettings.ballCount > 1) void this.assignPrivatePrimaryBallModel();
         const count = Math.min(this.privateExtraBalls.length, this.privateMatchSettings.ballCount - 1);
         for (let i = 0; i < count; i++) void this.assignPrivateExtraBallModel(this.privateExtraBalls[i]);
@@ -1341,6 +1342,7 @@ export class ArenaEngine {
     }
     for (const rival of this.bowlingRivals ?? []) void this.assignBowlingRivalModel(rival);
     if (this.privateMatchSettings?.enabled && !this.isGocarMode()) {
+      this.preloadPrivateDriveBallModels();
       if (this.privateMatchSettings.ballCount > 1) void this.assignPrivatePrimaryBallModel();
       const count = Math.min(this.privateExtraBalls.length, this.privateMatchSettings.ballCount - 1);
       for (let i = 0; i < count; i++) void this.assignPrivateExtraBallModel(this.privateExtraBalls[i]);
@@ -3977,6 +3979,27 @@ export class ArenaEngine {
       this.disposeObject3D(previous);
     }
     ball.customModel = null;
+  }
+
+  private preloadPrivateDriveBallModels(): void {
+    if (!this.privateMatchSettings?.enabled || this.isGocarMode() || this.gocarDrivePool.length === 0) return;
+    const pool = this.gocarDrivePool;
+    const preferred = new Set<string>();
+    const rotation = this.privateExtraBallModelRotation;
+    const addAt = (offset: number) => {
+      const picked = pool[(rotation + offset) % pool.length];
+      if (picked) preferred.add(picked.id);
+    };
+    if (this.privateMatchSettings.ballCount > 1) addAt(0);
+    const extraCount = Math.min(this.privateExtraBalls.length, this.privateMatchSettings.ballCount - 1);
+    for (let i = 0; i < extraCount; i++) addAt(i + 1);
+    const ordered = [
+      ...pool.filter((picked) => preferred.has(picked.id)),
+      ...pool.filter((picked) => !preferred.has(picked.id)),
+    ];
+    for (const picked of ordered) {
+      void this.getOrBuildDriveTemplate(picked).catch(() => undefined);
+    }
   }
 
   private async pickNextPrivateBallModel(currentId: string | null, offset: number): Promise<DrivePickedBall | null> {
