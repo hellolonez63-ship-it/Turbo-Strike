@@ -24,4 +24,12 @@ replacement = """        // Turbo Strike supplies its own procedural collision m
 
 """
 text = text[:start] + replacement + text[end:]
+
+# std::time::Instant is unsupported on wasm32-unknown-unknown. It is used in
+# this initializer only for informational load-time logging, so omit that timer.
+text = text.replace("let start_time = Instant::now();", "let start_time = 0;")
+text = text.replace(
+    "let elapsed_time = Instant::now().duration_since(start_time);",
+    "let elapsed_time = std::time::Duration::ZERO;",
+)
 source.write_text(text)
