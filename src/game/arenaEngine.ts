@@ -3902,6 +3902,21 @@ export class ArenaEngine {
     return nearest;
   }
 
+  private netBallStates(): BallState[] {
+    const scorer = this.goalBallForCelebration ?? this.ball;
+    const balls = [scorer];
+    if (this.privateMatchSettings?.enabled && !this.isGocarMode()) {
+      const count = Math.min(this.privateExtraBalls.length, this.privateMatchSettings.ballCount - 1);
+      for (let i = 0; i < count; i++) {
+        const extra = this.privateExtraBalls[i];
+        if (extra.state !== scorer && (extra.released && !extra.scored || extra.state === this.goalBallForCelebration)) {
+          balls.push(extra.state);
+        }
+      }
+    }
+    return balls;
+  }
+
   private syncPrivateBallInstances(): void {
     const instances = this.privateBallInstances;
     if (!instances) return;
@@ -10145,9 +10160,10 @@ export class ArenaEngine {
     }
 
     if (this.phase === 'play') this.updatePrivateExtraBalls(simDt);
-    this.blueNet?.step(simDt, this.ball, this.cars);
-    this.orangeNet?.step(simDt, this.ball, this.cars);
-    this.hoopsNet?.step(simDt, this.ball, this.cars);
+    const netBalls = this.netBallStates();
+    this.blueNet?.step(simDt, netBalls, this.cars);
+    this.orangeNet?.step(simDt, netBalls, this.cars);
+    this.hoopsNet?.step(simDt, netBalls, this.cars);
     this.updateEffects(simDt);
     this.updateCamera(rawDt);
     this.updatePadsAndToasts(rawDt);

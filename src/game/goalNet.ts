@@ -39,8 +39,7 @@ export class GoalNet {
   private clothMesh: THREE.Mesh;
   private nearCarsBuf: THREE.Vector3[] = [];
   private scanOffset = 0;
-  private lastBallPos = new THREE.Vector3();
-  private hasLastBallPos = false;
+  private lastBallPositions = new Map<BallState, THREE.Vector3>();
 
   constructor(scene: THREE.Scene, arena: ArenaDimensions, zSign: 1 | -1, hex: number) {
     this.scene = scene;
@@ -208,7 +207,7 @@ export class GoalNet {
 
   reset(): void {
     this.activeTimer = 0;
-    this.hasLastBallPos = false;
+    this.lastBallPositions.clear();
     for (const n of this.nodes) {
       n.pos.copy(n.rest);
       n.vel.set(0, 0, 0);
@@ -228,13 +227,13 @@ export class GoalNet {
     this.activeTimer = Math.max(this.activeTimer, 1.8);
   }
 
-  private resolveSoftGoalPanels(b: BallState): boolean {
+  private resolveSoftGoalPanels(b: BallState, previousPos: THREE.Vector3): boolean {
     const r = b.radius;
     const backZ = this.z0 + Math.sign(this.z0 || 1) * this.gd;
     const zSign = Math.sign(this.z0 || 1);
     let hit = false;
 
-    const startDepth = (this.lastBallPos.z - backZ) * zSign;
+    const startDepth = (previousPos.z - backZ) * zSign;
     const endDepth = (b.pos.z - backZ) * zSign;
     if (
       startDepth < r && endDepth >= -r && (endDepth >= startDepth || b.vel.z * zSign > 0) &&
@@ -307,17 +306,30 @@ export class GoalNet {
     }
   }
 
-  step(dt: number, b: BallState, cList: CarState[]): void {
-    if (!this.hasLastBallPos) {
-      this.lastBallPos.copy(b.pos);
-      this.hasLastBallPos = true;
-    }
-    const panelHit = this.resolveSoftGoalPanels(b);
-    const ballNear =
-      panelHit ||
-      Math.abs(b.pos.z - this.z0) <= this.gd + b.radius + 5 &&
-      Math.abs(b.pos.x) <= this.gw + b.radius + 4 &&
-      b.pos.y <= this.gh + b.radius + 4;
+  step(dt: number, ballOrBalls: BallState | readonly BallState[], cList: CarState[]): void {
+    const balls = Array.isArray(ballOrBalls) ? ballOrBalls : [ballOrBalls];
+    const ballPaths = balls.map((ball) => {
+      const previous = this.lastBallPositions.get(ball)?.clone() ?? ball.pos.clone();
+      const panelHit = this.resolveSoftGoalPanels(ball, previous);
+      const pathX = ball.pos.x - previous.x;
+      const pathY = ball.pos.y - previous.y;
+      const pathZ = ball.pos.z - previous.z;
+      const minX = Math.min(previous.x, ball.pos.x) - ball.radius;
+      const maxX = Math.max(previous.x, ball.pos.x) + ball.radius;
+      const minY = Math.min(previous.y, ball.pos.y) - ball.radius;
+      const minZ = Math.min(previous.z, ball.pos.z) - ball.radius;
+      const maxZ = Math.max(previous.z, ball.pos.z) + ball.radius;
+      const netMinZ = Math.min(this.z0, this.z0 + Math.sign(this.z0 || 1) * this.gd) - 5;
+      const netMaxZ = Math.max(this.z0, this.z0 + Math.sign(this.z0 || 1) * this.gd) + 5;
+      const near = panelHit ||
+        maxZ >= netMinZ && minZ <= netMaxZ &&
+        minX <= this.gw + 4 && maxX >= -this.gw - 4 && minY <= this.gh + 4;
+      return { ball, previous, end: ball.pos.clone(), near, pathX, pathY, pathZ,
+        pathLenSq: pathX * pathX + pathY * pathY + pathZ * pathZ,
+        pathMinY: Math.min(previous.y, ball.pos.y) - ball.radius - 1.5,
+        pathMaxY: Math.max(previous.y, ball.pos.y) + ball.radius + 1.5 };
+    });
+    const ballNear = ballPaths.some((path) => path.near);
     const nearCars = this.nearCarsBuf;
     nearCars.length = 0;
     const carStep = cList.length > 20000 ? 12 : cList.length > 4000 ? 4 : cList.length > 1500 ? 2 : 1;
@@ -343,19 +355,13 @@ export class GoalNet {
         return;
       }
     } else {
-      this.lastBallPos.copy(b.pos);
+      for (const path of ballPaths) this.lastBallPositions.set(path.ball, path.ball.pos.clone());
       return;
     }
 
     const maxStretch = Math.min(Math.max(this.gd * 0.9, 10), 18);
     const maxStretchSq = maxStretch * maxStretch;
-    const minR = b.radius + 0.55;
-    const pathX = b.pos.x - this.lastBallPos.x;
-    const pathY = b.pos.y - this.lastBallPos.y;
-    const pathZ = b.pos.z - this.lastBallPos.z;
-    const pathLenSq = pathX * pathX + pathY * pathY + pathZ * pathZ;
-    const pathMinY = Math.min(b.pos.y, this.lastBallPos.y) - minR - 1.5;
-    const pathMaxY = Math.max(b.pos.y, this.lastBallPos.y) + minR + 1.5;
+    const ballsHitNet = new Set<BallState>();
     const sdt = dt / 2;
     for (let s = 0; s < 2; s++) {
       for (let i = 0; i < this.springs.length; i++) {
@@ -395,45 +401,56 @@ export class GoalNet {
           n.vel.y = Math.max(0, n.vel.y);
         }
 
-        if (ballNear && s === 1 && n.pos.y >= pathMinY && n.pos.y <= pathMaxY) {
-          const t = pathLenSq > 1e-8
-            ? THREE.MathUtils.clamp(
-                ((n.pos.x - this.lastBallPos.x) * pathX + (n.pos.y - this.lastBallPos.y) * pathY + (n.pos.z - this.lastBallPos.z) * pathZ) / pathLenSq,
-                0, 1,
-              )
-            : 1;
-          const qx = this.lastBallPos.x + pathX * t;
-          const qy = this.lastBallPos.y + pathY * t;
-          const qz = this.lastBallPos.z + pathZ * t;
-          _delta.set(qx - n.pos.x, qy - n.pos.y, qz - n.pos.z);
-          const dSq = _delta.lengthSq();
-          if (dSq < minR * minR) {
+        if (ballNear && s === 1) {
+          for (const path of ballPaths) {
+            const ball = path.ball;
+            if (!path.near || n.pos.y < path.pathMinY || n.pos.y > path.pathMaxY) continue;
+            const minR = ball.radius + 0.55;
+            const t = path.pathLenSq > 1e-8
+              ? THREE.MathUtils.clamp(
+                  ((n.pos.x - path.previous.x) * path.pathX + (n.pos.y - path.previous.y) * path.pathY + (n.pos.z - path.previous.z) * path.pathZ) / path.pathLenSq,
+                  0, 1,
+                )
+              : 1;
+            const qx = path.previous.x + path.pathX * t;
+            const qy = path.previous.y + path.pathY * t;
+            const qz = path.previous.z + path.pathZ * t;
+            _delta.set(qx - n.pos.x, qy - n.pos.y, qz - n.pos.z);
+            const dSq = _delta.lengthSq();
+            if (dSq >= minR * minR) continue;
+
             const d = Math.sqrt(dSq);
             if (d > 1e-4) _norm.copy(_delta).multiplyScalar(1 / d);
-            else if (b.vel.lengthSq() > 1e-6) _norm.copy(b.vel).negate().normalize();
+            else if (ball.vel.lengthSq() > 1e-6) _norm.copy(ball.vel).negate().normalize();
             else _norm.set(0, 0, this.z0 >= 0 ? -1 : 1);
             const pen = minR - d;
             n.pos.addScaledVector(_norm, pen * 0.58);
-            const endpointSq = n.pos.distanceToSquared(b.pos);
+            const endpointSq = n.pos.distanceToSquared(ball.pos);
             if (t > 0.68 || endpointSq < minR * minR) {
-              b.pos.set(qx, qy, qz).addScaledVector(_norm, minR + 0.015);
+              const targetX = qx + _norm.x * (minR + 0.015);
+              const targetY = qy + _norm.y * (minR + 0.015);
+              const targetZ = qz + _norm.z * (minR + 0.015);
+              const pathMinY = Math.min(path.previous.y, path.end.y) - 0.35;
+              const pathMaxY = Math.max(path.previous.y, path.end.y) + 0.35;
+              ball.pos.set(targetX, THREE.MathUtils.clamp(targetY, pathMinY, pathMaxY), targetZ);
             }
 
-            const relX = b.vel.x - n.vel.x;
-            const relY = b.vel.y - n.vel.y;
-            const relZ = b.vel.z - n.vel.z;
+            const relX = ball.vel.x - n.vel.x;
+            const relY = ball.vel.y - n.vel.y;
+            const relZ = ball.vel.z - n.vel.z;
             const relNormal = relX * _norm.x + relY * _norm.y + relZ * _norm.z;
             if (relNormal < 0) {
               const impulse = -relNormal * 1.12;
-              b.vel.addScaledVector(_norm, impulse * 0.82);
+              ball.vel.addScaledVector(_norm, impulse * 0.82);
               n.vel.addScaledVector(_norm, -impulse * 0.24);
               const tangentX = relX - _norm.x * relNormal;
               const tangentY = relY - _norm.y * relNormal;
               const tangentZ = relZ - _norm.z * relNormal;
-              b.vel.x -= tangentX * 0.22;
-              b.vel.y -= tangentY * 0.22;
-              b.vel.z -= tangentZ * 0.22;
+              ball.vel.x -= tangentX * 0.22;
+              ball.vel.y -= tangentY * 0.22;
+              ball.vel.z -= tangentZ * 0.22;
             }
+            ballsHitNet.add(ball);
           }
         }
 
@@ -454,6 +471,6 @@ export class GoalNet {
       }
     }
     this.sync();
-    this.lastBallPos.copy(b.pos);
+    for (const path of ballPaths) this.lastBallPositions.set(path.ball, path.ball.pos.clone());
   }
 }

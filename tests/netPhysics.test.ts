@@ -78,3 +78,41 @@ test('standard and tower hoop nets physically absorb swept swishes instead of on
   exerciseHoopNet(false);
   exerciseHoopNet(true);
 });
+
+test('soccar nets collide with and deform for every active ball in the frame', () => {
+  const scene = new THREE.Scene();
+  const net = new GoalNet(scene, makeArena(12), 1, 0x38bdf8);
+  const blueShot = ballAt(-4, 6, 91, 0, 0, 48);
+  const orangeShot = ballAt(4, 6, 91, 0, 0, 48);
+  net.step(1 / 60, [blueShot, orangeShot], []);
+  blueShot.pos.z = 96;
+  orangeShot.pos.z = 96;
+  net.step(1 / 60, [blueShot, orangeShot], []);
+  for (const ball of [blueShot, orangeShot]) {
+    assert.ok(Math.abs(ball.vel.z) < 48, 'each ball should exchange momentum with the goal net');
+    assert.ok(Number.isFinite(ball.pos.z));
+  }
+  net.dispose();
+  assert.equal(scene.children.length, 0);
+});
+
+test('hoop net keeps independent ball paths and prevents upward position snaps', () => {
+  const scene = new THREE.Scene();
+  const rimR = 9.5, rimY = 14.5, rimZ = 70, netH = 7.4;
+  const net = new HoopsNetSystem(scene, {
+    rimR, rimZAbs: rimZ, rimYBase: rimY, stepY: 30, count: 1, isTower: false, netH,
+  }, new THREE.Texture());
+  const t = 0.5;
+  const shellR = rimR * (0.95 * (1 - t) + 0.54 * t - 0.1 * Math.sin(t * Math.PI));
+  const contactY = rimY - netH * t;
+  const main = ballAt(shellR + 3, contactY + 15, rimZ, -42, -12, 0, 2);
+  const extra = ballAt(shellR + 3, contactY, rimZ, -42, 0, 0, 2);
+  net.step(1 / 60, [main, extra], []);
+  main.pos.y -= 1;
+  extra.pos.x -= 5;
+  net.step(1 / 60, [main, extra], []);
+  assert.ok(extra.pos.y <= contactY + 0.4, `extra ball snapped upward to ${extra.pos.y.toFixed(2)}`);
+  assert.ok(Math.abs(extra.vel.x) < 42, 'extra ball should exchange momentum with the hoop net');
+  net.dispose();
+  assert.equal(scene.children.length, 0);
+});
