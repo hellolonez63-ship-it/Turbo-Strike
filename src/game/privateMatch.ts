@@ -1,7 +1,7 @@
 import type { ArenaMode } from './types';
 
-export const PRIVATE_BALL_PRESETS = [1, 2, 5, 10, 25, 100] as const;
-export const PRIVATE_MATCH_MAX_BALLS = 100;
+export const PRIVATE_BALL_PRESETS = [1, 2, 5, 10, 25, 100, 200] as const;
+export const PRIVATE_MATCH_MAX_BALLS = 200;
 
 export type PrivateMutationId =
   | 'superfast_ball'

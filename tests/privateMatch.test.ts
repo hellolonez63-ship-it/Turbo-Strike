@@ -6,12 +6,13 @@ import { clampPrivateBallCount, normalizePrivateMatchSettings, PRIVATE_BALL_PRES
 import { TennisGame } from '../src/game/batSports';
 import { BowlingGame } from '../src/game/sportsRules';
 
-test('private match ball counts clamp safely from one through the 100-ball cap', () => {
-  assert.deepEqual(PRIVATE_BALL_PRESETS, [1, 2, 5, 10, 25, 100]);
+test('private match ball counts clamp safely from one through the 200-ball cap', () => {
+  assert.deepEqual(PRIVATE_BALL_PRESETS, [1, 2, 5, 10, 25, 100, 200]);
+  assert.equal(PRIVATE_MATCH_MAX_BALLS, 200);
   assert.equal(clampPrivateBallCount(Number.NaN), 1);
   assert.equal(clampPrivateBallCount(0), 1);
   assert.equal(clampPrivateBallCount(4.6), 5);
-  assert.equal(clampPrivateBallCount(101), PRIVATE_MATCH_MAX_BALLS);
+  assert.equal(clampPrivateBallCount(201), PRIVATE_MATCH_MAX_BALLS);
 });
 
 test('private balls separate and exchange normal impulse when they collide', () => {
@@ -193,7 +194,7 @@ test('private multiballs assign distinct Drive models across the full loaded poo
   assert.ok(balls.every((ball) => ball.defaultMesh.parent === null), 'remove each standard sphere once its real model is installed');
 });
 
-test('100-ball model scheduling avoids an impossible unique-model search', () => {
+test('200-ball model scheduling avoids an impossible unique-model search', () => {
   const engine = Object.create(ArenaEngine.prototype) as ArenaEngine & Record<string, unknown>;
   const extras = Array.from({ length: PRIVATE_MATCH_MAX_BALLS - 1 }, () => ({
     modelId: null as string | null, pendingModel: null as { id: string; folderName: string } | null,
@@ -212,7 +213,7 @@ test('100-ball model scheduling avoids an impossible unique-model search', () =>
     ...extras.map((ball) => ball.pendingModel?.id),
   ];
   assert.equal(selected.length, PRIVATE_MATCH_MAX_BALLS);
-  assert.ok(selected.every(Boolean), 'all 100 balls should receive a candidate without crashing');
+  assert.ok(selected.every(Boolean), 'all 200 balls should receive a candidate without crashing');
 });
 
 test('private match model preloading prioritizes active balls and warms the full pool', () => {
