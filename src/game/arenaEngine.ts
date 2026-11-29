@@ -8,6 +8,8 @@ import {
   ROCKETSIM_BALL_RESTITUTION,
   ROCKETSIM_GRAVITY,
   ROCKETSIM_MAX_BALL_SPEED,
+  ROCKETSIM_FIXED_DT,
+  consumeRocketSimFixedSteps,
   stepRocketSimCar,
 } from './rocketLeaguePhysics';
 import { avoidTennisServeLane, driveToTarget, predictAiIntercept, recoverAiMotion, tennisChaser, tennisCoverTarget } from './aiMovement';
@@ -540,6 +542,7 @@ export class ArenaEngine {
   private frameId = 0;
   private isTimeoutFrame = false;
   private lastTime = performance.now();
+  private physicsAccumulator = 0;
   private lastHudEmit = 0;
 
   private onKeyDownBound: (e: KeyboardEvent) => void;
@@ -6019,6 +6022,51 @@ export class ArenaEngine {
     return out;
   }
 
+  private getRocketSimWheelContact(car: CarState): { count: number; normal: THREE.Vector3 } {
+    const rampRadius = this.arena.RAMP_R;
+    const cornerRadius = this.arena.CORNER_R;
+    const halfWidth = this.arena.HALF_W;
+    const halfLength = this.arena.HALF_L;
+    const rampHeightAt = (x: number, z: number): number => {
+      if (rampRadius <= 0) return 0;
+      const qx = Math.abs(x) - (halfWidth - cornerRadius);
+      const qz = Math.abs(z) - (halfLength - cornerRadius);
+      const sdf = Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - cornerRadius;
+      const rampDistance = sdf + rampRadius;
+      if (rampDistance <= 0) return 0;
+      if (rampDistance >= rampRadius) return rampRadius;
+      return rampRadius - Math.sqrt(rampRadius * rampRadius - rampDistance * rampDistance);
+    };
+    const wheelOffsets: ReadonlyArray<readonly [number, number, number]> = [
+      [-1.32, -0.35, -1.45], [1.32, -0.35, -1.45],
+      [-1.32, -0.35, 1.45], [1.32, -0.35, 1.45],
+    ];
+    const point = new THREE.Vector3();
+    const terrainNormal = new THREE.Vector3();
+    let contactCount = 0;
+    let normalX = 0;
+    let normalY = 0;
+    let normalZ = 0;
+    for (const [x, y, z] of wheelOffsets) {
+      point.set(x, y, z).applyQuaternion(car.quat).add(car.pos);
+      const floorY = rampHeightAt(point.x, point.z);
+      // Cast each wheel down to the procedural floor/ramp; wheel radius is 0.58 UU-scaled game units.
+      if (point.y - floorY > 0.78 || point.y - floorY < -0.35) continue;
+      const delta = 0.08;
+      const dx = (rampHeightAt(point.x + delta, point.z) - rampHeightAt(point.x - delta, point.z)) / (2 * delta);
+      const dz = (rampHeightAt(point.x, point.z + delta) - rampHeightAt(point.x, point.z - delta)) / (2 * delta);
+      terrainNormal.set(-dx, 1, -dz).normalize();
+      normalX += terrainNormal.x;
+      normalY += terrainNormal.y;
+      normalZ += terrainNormal.z;
+      contactCount++;
+    }
+    const normal = contactCount > 0
+      ? new THREE.Vector3(normalX, normalY, normalZ).normalize()
+      : new THREE.Vector3(0, 1, 0);
+    return { count: contactCount, normal };
+  }
+
   private usesRocketSimCarPhysics(): boolean {
     const coreModes: ArenaMode[] = ['normal', 'closing', 'giant', 'supergiant', 'pinch_challenge', 'hoops'];
     if (!coreModes.includes(this.arenaMode) || this.cars.length > 200 || this.isGocarMode()) return false;
@@ -6077,7 +6125,7 @@ export class ArenaEngine {
         const wheelR = this.heroCarVisual?.wheelRadii[0] ?? 0.6;
         car.wheelSpin -= (forwardSpeedBefore * posDt) / Math.max(0.3, wheelR);
         const targetSteer = input.steer * 0.42;
-        car.steerVisual += (targetSteer - car.steerVisual) * Math.min(1, 16 * dt);
+        car.steerVisual = targetSteer;
       }
       if (events.boosting) {
         car.boostTick += dt;
@@ -6098,22 +6146,13 @@ export class ArenaEngine {
       if (!skipArenaCollision) {
         const col = this.resolveArenaCollision(car.pos, car.vel, 1.05, 0.12);
         _up.set(0, 1, 0).applyQuaternion(car.quat).normalize();
-        const wheelLikeSurfaceContact = !!col.hitNormal && col.hitNormal.dot(_up) > 0.65;
-        if (col.hitNormal && col.hitNormal.y >= 0.42) {
-          car.grounded = true;
-          car.groundNormal.copy(col.hitNormal);
-        } else if (car.pos.y <= 1.22 && car.vel.y <= 2.5) {
-          car.grounded = true;
-          car.groundNormal.set(0, 1, 0);
-        } else {
-          car.grounded = false;
-          car.groundNormal.set(0, 1, 0);
-        }
+        const wheelContact = this.getRocketSimWheelContact(car);
+        const collisionContact = !!col.hitNormal && col.hitNormal.dot(_up) > 0.65 && col.hitNormal.y >= 0.42;
+        const grounded = wheelContact.count >= 2 || collisionContact;
+        car.grounded = grounded && car.vel.dot(wheelContact.normal) <= 1.5;
+        if (car.grounded) car.groundNormal.copy(wheelContact.count >= 2 ? wheelContact.normal : col.hitNormal!);
+        else car.groundNormal.set(0, 1, 0);
         if (!wasGrounded && car.grounded) resetRocketSimFlipOnLanding(car);
-        else if (wheelLikeSurfaceContact && !wasGrounded) {
-          resetRocketSimFlipOnLanding(car);
-          car.rocketHasJumped = true;
-        }
       }
       if (!infBoost && (car.isPlayer || this.cars.length <= 200)) {
         for (const pad of this.boostPads) {
@@ -10552,148 +10591,154 @@ export class ArenaEngine {
     const now = performance.now();
     const rawDt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
-    const simDt = rawDt;
+    const accumulated = consumeRocketSimFixedSteps(this.physicsAccumulator ?? 0, rawDt);
+    this.physicsAccumulator = accumulated.remainder;
+    const simDt = ROCKETSIM_FIXED_DT;
+    const fixedSteps = accumulated.steps;
+    const frameSimDt = fixedSteps * simDt;
 
-    if (this.matchRunning) {
-      if (this.phase === 'countdown') {
-        if (this.arenaMode === 'car_bowling' && this.isSportsFfa()) this.stepBowlingOpponents(simDt);
-        if (this.arenaMode === 'car_baseball') this.stepBaseballOpponents(simDt);
-        if (!this.sportsPlayerPaused) this.phaseTimer -= rawDt;
-        const count = Math.ceil(this.phaseTimer);
-        if (!this.sportsPlayerPaused && count !== this.lastCountdownInt && count > 0) {
-          this.lastCountdownInt = count;
-          this.sound.playBeep(false);
-          this.showBanner(String(count), 'GET READY', '#ffffff');
-        }
-        if (this.phaseTimer <= 0) {
-          this.phase = 'play';
-          this.sound.playBeep(true);
-          this.showBanner('GO!', '', '#55ff99', 650);
-          this.emitHudSnapshot(true);
-          this.recordReplayFrame(true);
-        }
-      } else if (this.phase === 'play') {
-        if (isBatSport(this.arenaMode)) {
-          this.updateBatSportsSimulation(simDt);
-        } else if (isSportsMode(this.arenaMode)) {
-          this.updateSportsSimulation(simDt);
-        } else if (this.isGocarMode()) {
-          this.playElapsed += simDt;
-          this.simFrameCounter++;
-          this.updateGocarSimulation(simDt);
-        } else {
-          if (this.arenaMode !== 'pinch_challenge') {
-            if (this.overtime) {
-              this.timeLeft += rawDt;
-            } else if ((this.timeLeft -= rawDt) <= 0) {
-              this.timeLeft = 0;
-              if (this.scoreBlue === this.scoreOrange) {
-                this.overtime = true;
-                this.showBanner('OVERTIME!', 'NEXT GOAL WINS', '#ffdd55', 1600);
-              } else {
-                this.endMatch();
+    for (let fixedStep = 0; fixedStep < fixedSteps; fixedStep++) {
+        if (this.matchRunning) {
+          if (this.phase === 'countdown') {
+            if (this.arenaMode === 'car_bowling' && this.isSportsFfa()) this.stepBowlingOpponents(simDt);
+            if (this.arenaMode === 'car_baseball') this.stepBaseballOpponents(simDt);
+            if (!this.sportsPlayerPaused) this.phaseTimer -= simDt;
+            const count = Math.ceil(this.phaseTimer);
+            if (!this.sportsPlayerPaused && count !== this.lastCountdownInt && count > 0) {
+              this.lastCountdownInt = count;
+              this.sound.playBeep(false);
+              this.showBanner(String(count), 'GET READY', '#ffffff');
+            }
+            if (this.phaseTimer <= 0) {
+              this.phase = 'play';
+              this.sound.playBeep(true);
+              this.showBanner('GO!', '', '#55ff99', 650);
+              this.emitHudSnapshot(true);
+              this.recordReplayFrame(true);
+            }
+          } else if (this.phase === 'play') {
+            if (isBatSport(this.arenaMode)) {
+              this.updateBatSportsSimulation(simDt);
+            } else if (isSportsMode(this.arenaMode)) {
+              this.updateSportsSimulation(simDt);
+            } else if (this.isGocarMode()) {
+              this.playElapsed += simDt;
+              this.simFrameCounter++;
+              this.updateGocarSimulation(simDt);
+            } else {
+              if (this.arenaMode !== 'pinch_challenge') {
+                if (this.overtime) {
+                  this.timeLeft += simDt;
+                } else if ((this.timeLeft -= simDt) <= 0) {
+                  this.timeLeft = 0;
+                  if (this.scoreBlue === this.scoreOrange) {
+                    this.overtime = true;
+                    this.showBanner('OVERTIME!', 'NEXT GOAL WINS', '#ffdd55', 1600);
+                  } else {
+                    this.endMatch();
+                  }
+                }
+              }
+              this.playElapsed += simDt;
+              this.simFrameCounter++;
+              this.rebuildCarSpatialGrid();
+              this.precomputeTactics();
+              const cars = this.cars;
+              const carCount = cars.length;
+              const simSlice = carCount > 30000 ? 4 : carCount > 15000 ? 2 : 1;
+              const sliceSlot = simSlice > 1 ? this.simFrameCounter & (simSlice - 1) : 0;
+              const sliceDt = simDt * simSlice;
+              const halfWBound = this.arena.HALF_W - 1.2;
+              const halfLBound = this.arena.HALF_L - 1.2;
+              for (let i = 0; i < carCount; i++) {
+                const c = cars[i];
+                if (simSlice > 1 && !c.isPlayer && !c.aiChallengeBall && (i & (simSlice - 1)) !== sliceSlot) {
+                  c.pos.x += c.vel.x * simDt;
+                  c.pos.y += c.vel.y * simDt;
+                  c.pos.z += c.vel.z * simDt;
+                  if (c.pos.y < 1.05) {
+                    c.pos.y = 1.05;
+                    if (c.vel.y < 0) c.vel.y = 0;
+                  }
+                  if (c.pos.x < -halfWBound) c.pos.x = -halfWBound;
+                  else if (c.pos.x > halfWBound) c.pos.x = halfWBound;
+                  if (c.pos.z < -halfLBound) c.pos.z = -halfLBound;
+                  else if (c.pos.z > halfLBound) c.pos.z = halfLBound;
+                  continue;
+                }
+                const fullDt = c.isPlayer || c.aiChallengeBall ? simDt : sliceDt;
+                const targetBall = this.nearestPrivateBallForCar(c);
+                this.withBallState(targetBall, () => {
+                  this.updateCar(c, c.isPlayer ? this.getPlayerInput() : this.getAIInput(c), fullDt, simDt);
+                });
+              }
+              this.updateBall(simDt);
+              this.updatePinchChallenge(simDt);
+              this.recordReplayFrame(true);
+            }
+          } else if (this.phase === 'goal') {
+            this.phaseTimer -= simDt;
+            this.goalRollElapsed += simDt;
+            this.playElapsed += simDt;
+            this.simFrameCounter++;
+            const cars = this.cars;
+            const carCount = cars.length;
+            const simSlice = carCount > 30000 ? 4 : carCount > 15000 ? 2 : 1;
+            const sliceSlot = simSlice > 1 ? this.simFrameCounter & (simSlice - 1) : 0;
+            const sliceDt = simDt * simSlice;
+            const halfWBound = this.arena.HALF_W - 1.2;
+            const halfLBound = this.arena.HALF_L - 1.2;
+            for (let i = 0; i < carCount; i++) {
+              const c = cars[i];
+              if (simSlice > 1 && !c.isPlayer && !c.aiChallengeBall && (i & (simSlice - 1)) !== sliceSlot) {
+                c.pos.x += c.vel.x * simDt;
+                c.pos.y += c.vel.y * simDt;
+                c.pos.z += c.vel.z * simDt;
+                if (c.pos.y < 1.05) {
+                  c.pos.y = 1.05;
+                  if (c.vel.y < 0) c.vel.y = 0;
+                }
+                if (c.pos.x < -halfWBound) c.pos.x = -halfWBound;
+                else if (c.pos.x > halfWBound) c.pos.x = halfWBound;
+                if (c.pos.z < -halfLBound) c.pos.z = -halfLBound;
+                else if (c.pos.z > halfLBound) c.pos.z = halfLBound;
+                continue;
+              }
+              this.updateCar(c, IDLE_CAR_INPUT, c.isPlayer || c.aiChallengeBall ? simDt : sliceDt, simDt);
+            }
+            this.withGoalBall(() => this.updateBall(simDt, true));
+            const goalBall = this.goalBallForCelebration ?? this.ball;
+            this.goalCamFocus.lerp(goalBall.pos, Math.min(1, simDt * 10));
+            if (!this.goalExploded) {
+              const netDepthReach =
+                this.arena.HALF_L + Math.max(2, this.arena.GOAL_DEPTH - goalBall.radius - 1.5);
+              const shouldExplode = this.isHoopMode()
+                ? goalBall.pos.y <= this.goalCamFocus.y - 5.5 || this.goalRollElapsed >= 0.48
+                : Math.abs(goalBall.pos.z) >= netDepthReach || this.goalRollElapsed >= 0.75;
+              if (shouldExplode) {
+                this.goalExploded = true;
+                this.replayExplosionAt = this.playElapsed;
+                this.goalCamFocus.copy(goalBall.pos);
+                this.triggerSuperGoalExplosion(goalBall.pos.clone(), this.replayGoalTeam, true);
+                this.sound.playGoalExplosion();
+                this.cameraShake = 1.85;
               }
             }
-          }
-          this.playElapsed += simDt;
-          this.simFrameCounter++;
-          this.rebuildCarSpatialGrid();
-          this.precomputeTactics();
-          const cars = this.cars;
-          const carCount = cars.length;
-          const simSlice = carCount > 30000 ? 4 : carCount > 15000 ? 2 : 1;
-          const sliceSlot = simSlice > 1 ? this.simFrameCounter & (simSlice - 1) : 0;
-          const sliceDt = simDt * simSlice;
-          const halfWBound = this.arena.HALF_W - 1.2;
-          const halfLBound = this.arena.HALF_L - 1.2;
-          for (let i = 0; i < carCount; i++) {
-            const c = cars[i];
-            if (simSlice > 1 && !c.isPlayer && !c.aiChallengeBall && (i & (simSlice - 1)) !== sliceSlot) {
-              c.pos.x += c.vel.x * simDt;
-              c.pos.y += c.vel.y * simDt;
-              c.pos.z += c.vel.z * simDt;
-              if (c.pos.y < 1.05) {
-                c.pos.y = 1.05;
-                if (c.vel.y < 0) c.vel.y = 0;
-              }
-              if (c.pos.x < -halfWBound) c.pos.x = -halfWBound;
-              else if (c.pos.x > halfWBound) c.pos.x = halfWBound;
-              if (c.pos.z < -halfLBound) c.pos.z = -halfLBound;
-              else if (c.pos.z > halfLBound) c.pos.z = halfLBound;
-              continue;
-            }
-            const fullDt = c.isPlayer || c.aiChallengeBall ? simDt : sliceDt;
-            const targetBall = this.nearestPrivateBallForCar(c);
-            this.withBallState(targetBall, () => {
-              this.updateCar(c, c.isPlayer ? this.getPlayerInput() : this.getAIInput(c), fullDt, simDt);
-            });
-          }
-          this.updateBall(simDt);
-          this.updatePinchChallenge(simDt);
-          this.recordReplayFrame(true);
-        }
-      } else if (this.phase === 'goal') {
-        this.phaseTimer -= rawDt;
-        this.goalRollElapsed += rawDt;
-        this.playElapsed += simDt;
-        this.simFrameCounter++;
-        const cars = this.cars;
-        const carCount = cars.length;
-        const simSlice = carCount > 30000 ? 4 : carCount > 15000 ? 2 : 1;
-        const sliceSlot = simSlice > 1 ? this.simFrameCounter & (simSlice - 1) : 0;
-        const sliceDt = simDt * simSlice;
-        const halfWBound = this.arena.HALF_W - 1.2;
-        const halfLBound = this.arena.HALF_L - 1.2;
-        for (let i = 0; i < carCount; i++) {
-          const c = cars[i];
-          if (simSlice > 1 && !c.isPlayer && !c.aiChallengeBall && (i & (simSlice - 1)) !== sliceSlot) {
-            c.pos.x += c.vel.x * simDt;
-            c.pos.y += c.vel.y * simDt;
-            c.pos.z += c.vel.z * simDt;
-            if (c.pos.y < 1.05) {
-              c.pos.y = 1.05;
-              if (c.vel.y < 0) c.vel.y = 0;
-            }
-            if (c.pos.x < -halfWBound) c.pos.x = -halfWBound;
-            else if (c.pos.x > halfWBound) c.pos.x = halfWBound;
-            if (c.pos.z < -halfLBound) c.pos.z = -halfLBound;
-            else if (c.pos.z > halfLBound) c.pos.z = halfLBound;
-            continue;
-          }
-          this.updateCar(c, IDLE_CAR_INPUT, c.isPlayer || c.aiChallengeBall ? simDt : sliceDt, simDt);
-        }
-        this.withGoalBall(() => this.updateBall(simDt, true));
-        const goalBall = this.goalBallForCelebration ?? this.ball;
-        this.goalCamFocus.lerp(goalBall.pos, Math.min(1, rawDt * 10));
-        if (!this.goalExploded) {
-          const netDepthReach =
-            this.arena.HALF_L + Math.max(2, this.arena.GOAL_DEPTH - goalBall.radius - 1.5);
-          const shouldExplode = this.isHoopMode()
-            ? goalBall.pos.y <= this.goalCamFocus.y - 5.5 || this.goalRollElapsed >= 0.48
-            : Math.abs(goalBall.pos.z) >= netDepthReach || this.goalRollElapsed >= 0.75;
-          if (shouldExplode) {
-            this.goalExploded = true;
-            this.replayExplosionAt = this.playElapsed;
-            this.goalCamFocus.copy(goalBall.pos);
-            this.triggerSuperGoalExplosion(goalBall.pos.clone(), this.replayGoalTeam, true);
-            this.sound.playGoalExplosion();
-            this.cameraShake = 1.85;
+            this.withGoalBall(() => this.recordReplayFrame(false));
+            if (this.phaseTimer <= 0) this.startReplay();
+          } else if (this.phase === 'replay') {
+            this.withGoalBall(() => this.updateReplay(simDt));
           }
         }
-        this.withGoalBall(() => this.recordReplayFrame(false));
-        if (this.phaseTimer <= 0) this.startReplay();
-      } else if (this.phase === 'replay') {
-        this.withGoalBall(() => this.updateReplay(rawDt));
-      }
     }
 
-    if (this.phase === 'play') this.updatePrivateExtraBalls(simDt);
+    if (this.phase === 'play' && frameSimDt > 0) this.updatePrivateExtraBalls(frameSimDt);
     if (this.phase === 'goal' || this.phase === 'replay') this.syncPrivateBallInstances();
     const netBalls = this.netBallStates();
-    this.blueNet?.step(simDt, netBalls, this.cars);
-    this.orangeNet?.step(simDt, netBalls, this.cars);
-    this.hoopsNet?.step(simDt, netBalls, this.cars);
-    this.updateEffects(simDt);
+    this.blueNet?.step(frameSimDt, netBalls, this.cars);
+    this.orangeNet?.step(frameSimDt, netBalls, this.cars);
+    this.hoopsNet?.step(frameSimDt, netBalls, this.cars);
+    if (frameSimDt > 0) this.updateEffects(frameSimDt);
     this.withGoalBall(() => this.updateCamera(rawDt));
     this.updatePadsAndToasts(rawDt);
     if (this.phase === 'play' || this.phase === 'goal' || this.phase === 'countdown' && (this.arenaMode === 'car_bowling' && this.isSportsFfa() || this.arenaMode === 'car_baseball')) {
