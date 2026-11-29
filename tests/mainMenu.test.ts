@@ -122,7 +122,7 @@ test("configuration slots stay separated and match launch is gated on a ready en
   );
   assert.ok(render("setup", { result: true }).includes("PLAY AGAIN"));
   const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
-  for (const label of ["PRIVATE MATCH CREATOR", "MAX 100", "Stack mutations", "PRIVATE_MATCH_MAX_BALLS"]) {
+  for (const label of ["PRIVATE MATCH CREATOR", "MAX ${count}", "Stack mutations", "PRIVATE_MATCH_MAX_BALLS"]) {
     assert.ok(app.includes(label), `private match setup should expose ${label}`);
   }
   assert.ok(app.includes("setMenuPage('setup');\n          setMenuOpen(true)"));

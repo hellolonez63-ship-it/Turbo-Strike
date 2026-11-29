@@ -1492,7 +1492,7 @@ export default function App() {
               <div className="mb-2 flex items-center justify-between gap-3">
                 <div>
                   <h2 className="text-xs font-black tracking-[0.18em] text-cyan-200">PRIVATE MATCH CREATOR</h2>
-                  <p className="mt-1 text-[10px] text-slate-300">Local custom rules · choose any mode, up to 100 live balls, and stack mutations.</p>
+                  <p className="mt-1 text-[10px] text-slate-300">Local custom rules · choose any mode, up to 200 live balls, and stack mutations.</p>
                 </div>
                 <button type="button" aria-pressed={privateMatchEnabled} onClick={() => setPrivateMatchEnabled((enabled) => !enabled)} className={`shrink-0 rounded border px-2.5 py-1.5 text-[10px] font-black tracking-wider ${privateMatchEnabled ? 'border-cyan-300 bg-cyan-400/20 text-cyan-100' : 'border-white/20 text-slate-300 hover:bg-white/10'}`}>
                   {privateMatchEnabled ? 'PRIVATE ON' : 'ENABLE'}
@@ -1509,11 +1509,11 @@ export default function App() {
                   <div className="mb-1.5 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-300">
                     <span>Live balls</span><strong className="text-cyan-200">{privateBallCount} / {PRIVATE_MATCH_MAX_BALLS}</strong>
                   </div>
-                  <div className="grid grid-cols-6 gap-1.5">
-                    {PRIVATE_BALL_PRESETS.map((count) => <button key={count} type="button" aria-pressed={privateBallCount === count} onClick={() => setPrivateBallCount(count)} className={`rounded border px-1 py-1.5 text-[10px] font-black ${privateBallCount === count ? 'border-cyan-300 bg-cyan-400/20 text-white' : 'border-white/15 text-slate-300 hover:bg-white/10'}`}>{count === 100 ? 'MAX 100' : count}</button>)}
+                  <div className="grid grid-cols-7 gap-1.5">
+                    {PRIVATE_BALL_PRESETS.map((count) => <button key={count} type="button" aria-pressed={privateBallCount === count} onClick={() => setPrivateBallCount(count)} className={`rounded border px-1 py-1.5 text-[10px] font-black ${privateBallCount === count ? 'border-cyan-300 bg-cyan-400/20 text-white' : 'border-white/15 text-slate-300 hover:bg-white/10'}`}>{count === PRIVATE_MATCH_MAX_BALLS ? `MAX ${count}` : count}</button>)}
                   </div>
                   <input aria-label="Custom live ball count" className="mt-2 w-full accent-cyan-300" type="range" min={1} max={PRIVATE_MATCH_MAX_BALLS} step={1} value={privateBallCount} onChange={(event) => setPrivateBallCount(Number(event.target.value))} />
-                  <p className="mt-1 text-[9px] text-slate-400">At 100 balls, secondary balls use batched rendering and capped, broad-phase collision checks.</p>
+                  <p className="mt-1 text-[9px] text-slate-400">At high ball counts, secondary balls use batched rendering and broad-phase collision checks.</p>
                 </div>
                 <fieldset>
                   <legend className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-300">Stack mutations</legend>
