@@ -260,16 +260,50 @@ export class GoalNet {
 
     const depth = (b.pos.z - this.z0) * zSign;
     if (depth >= -r && depth <= this.gd + r && b.pos.y >= -r && b.pos.y <= this.gh + r) {
-      const side = Math.sign(b.pos.x || 1);
-      if (Math.abs(b.pos.x) >= this.gw - r) {
-        const incoming = b.vel.x * side;
-        b.pos.x = side * (this.gw - r - 0.015);
-        if (incoming > 0) b.vel.x = -incoming * 0.14 * side;
+      // Sweep the ball against both side panels. The previous implementation always
+      // snapped to the inside face, even for a ball approaching from outside, which
+      // let it pass through the panel and appear on the other side of the goal.
+      let sideHit: { side: number; targetSignedX: number; normalX: number; t: number } | null = null;
+      for (const side of [-1, 1]) {
+        const startSignedX = (previousPos.x - side * this.gw) * side;
+        const endSignedX = (b.pos.x - side * this.gw) * side;
+        let targetSignedX = 0;
+        let normalX = 0;
+        let t = 0;
+        if (startSignedX <= -r && endSignedX > -r) {
+          targetSignedX = -r;
+          normalX = -side;
+          t = THREE.MathUtils.clamp((-r - startSignedX) / (endSignedX - startSignedX || 1), 0, 1);
+        } else if (startSignedX >= r && endSignedX < r) {
+          targetSignedX = r;
+          normalX = side;
+          t = THREE.MathUtils.clamp((r - startSignedX) / (endSignedX - startSignedX || -1), 0, 1);
+        } else if (startSignedX > -r && startSignedX < r) {
+          targetSignedX = startSignedX <= 0 ? -r : r;
+          normalX = startSignedX <= 0 ? -side : side;
+          if (b.vel.x * normalX >= 0) continue;
+        } else {
+          continue;
+        }
+        const hitY = previousPos.y + (b.pos.y - previousPos.y) * t;
+        const hitZ = previousPos.z + (b.pos.z - previousPos.z) * t;
+        const hitDepth = (hitZ - this.z0) * zSign;
+        if (hitY < -r || hitY > this.gh + r || hitDepth < -r || hitDepth > this.gd + r) continue;
+        if (!sideHit || t < sideHit.t) sideHit = { side, targetSignedX, normalX, t };
+      }
+      if (sideHit) {
+        const hitX = sideHit.side * this.gw + sideHit.side * sideHit.targetSignedX;
+        const hitY = previousPos.y + (b.pos.y - previousPos.y) * sideHit.t;
+        const hitZ = previousPos.z + (b.pos.z - previousPos.z) * sideHit.t;
+        const incoming = b.vel.x * sideHit.normalX;
+        if (incoming < 0) b.vel.x = -incoming * 0.14 * sideHit.normalX;
         b.vel.y *= 0.92;
         b.vel.z *= 0.88;
-        _tmp.set(side * this.gw, b.pos.y, b.pos.z);
-        _norm.set(-side, 0, 0);
-        this.kickNearbyNodes(_tmp, _norm, Math.max(2, incoming * 0.4));
+        const remaining = dt * (1 - sideHit.t);
+        b.pos.set(hitX + b.vel.x * remaining, hitY + b.vel.y * remaining, hitZ + b.vel.z * remaining);
+        _tmp.set(sideHit.side * this.gw, hitY, hitZ);
+        _norm.set(-sideHit.side, 0, 0);
+        this.kickNearbyNodes(_tmp, _norm, Math.max(2, Math.abs(incoming) * 0.4));
         hit = true;
       }
       if (b.pos.y >= this.gh - r) {

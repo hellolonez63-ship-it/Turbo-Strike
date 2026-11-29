@@ -92,6 +92,26 @@ test('soccar net resolves a swept back-wall impact at contact instead of snappin
   net.dispose();
 });
 
+test('goal side panels sweep and rebound balls from either side without letting them pass through', () => {
+  const scene = new THREE.Scene();
+  const net = new GoalNet(scene, makeArena(12), 1, 0x38bdf8);
+  const ball = ballAt(10, 6, 90, 360);
+  net.step(1 / 60, ball, []);
+  ball.pos.x = 16;
+  net.step(1 / 60, ball, []);
+  assert.ok(ball.vel.x < 0, 'inside-to-outside impact should rebound into the goal mouth');
+  assert.ok(ball.pos.x < 14.65, `ball crossed the side net to x=${ball.pos.x}`);
+
+  const outsideBall = ballAt(19, 6, 90, -360);
+  net.step(1 / 60, outsideBall, []);
+  outsideBall.pos.x = 13;
+  net.step(1 / 60, outsideBall, []);
+  assert.ok(outsideBall.vel.x > 0, 'outside-to-inside impact should rebound away from the goal mouth');
+  assert.ok(outsideBall.pos.x > 14.65, `ball passed through the side net to x=${outsideBall.pos.x}`);
+  net.dispose();
+  assert.equal(scene.children.length, 0);
+});
+
 test('soccar nets collide with and deform for every active ball in the frame', () => {
   const scene = new THREE.Scene();
   const net = new GoalNet(scene, makeArena(12), 1, 0x38bdf8);
