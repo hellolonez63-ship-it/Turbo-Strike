@@ -137,7 +137,7 @@ test('private multiballs assign distinct Drive models across the full loaded poo
     const vel = new THREE.Vector3();
     const state = { pos, vel, lastTouchTeam: null, lastTouchName: 'STRIKER', mesh, customModel: null as THREE.Group | null };
     return {
-      mesh, defaultMesh, state, modelId: null as string | null, loadingModel: false, modelVersion: 1,
+      mesh, defaultMesh, state, modelId: null as string | null, pendingModel: null as { id: string; folderName: string } | null, loadingModel: false, modelVersion: 1,
       scored: false, released: false, pinsKnocked: 0, lastTouchTeam: null,
       pos, prevPos: new THREE.Vector3(), vel, angVel: new THREE.Vector3(), radius: 3,
       spinAxis: new THREE.Vector3(0, 1, 0), spinSpeed: 0,
@@ -150,31 +150,42 @@ test('private multiballs assign distinct Drive models across the full loaded poo
   const primaryBall = { mesh: primaryMesh, defaultMesh: primaryDefaultMesh, customModel: null as THREE.Group | null };
   const template = new THREE.Group(); template.add(new THREE.Mesh(new THREE.SphereGeometry(1), new THREE.MeshBasicMaterial()));
   Object.assign(engine, {
-    disposed: false, arenaMode: 'normal', privateExtraBallModelRotation: 0, primaryPrivateBallModelVersion: 0, primaryPrivateBallLoadingModel: false,
+    disposed: false, arenaMode: 'normal', privateBallModelCycleUsedIds: new Set<string>(), primaryPrivateBallModelVersion: 0, primaryPrivateBallLoadingModel: false,
     privateMatchSettings: { enabled: true, mode: 'normal', ballCount: 6, mutations: [] },
     ball: { defaultMesh: { geometry: fallbackGeometry } }, primaryBall, primaryPrivateBallModelId: null, privateExtraBalls: balls,
-    gocarDrivePool: Array.from({ length: 6 }, (_, i) => ({ id: `drive-model-${i}`, folderName: `ball-${i}` })),
+    gocarDrivePool: Array.from({ length: 12 }, (_, i) => ({ id: `drive-model-${i}`, folderName: `ball-${i}` })),
     gocarDriveInventory: [], getOrBuildDriveTemplate: async (picked: { id: string }) => ({ root: template, label: picked.id }),
     disposeObject3D: () => undefined,
   });
   const assign = (engine as unknown as { assignPrivateExtraBallModel: (b: typeof balls[number]) => Promise<void> }).assignPrivateExtraBallModel.bind(engine);
   const assignPrimary = (engine as unknown as { assignPrivatePrimaryBallModel: () => Promise<void> }).assignPrivatePrimaryBallModel.bind(engine);
-  await assignPrimary();
-  for (const ball of balls) await assign(ball);
-  const firstRotation = balls.map((ball) => ball.modelId);
-  assert.equal((engine as unknown as { primaryPrivateBallModelId: string }).primaryPrivateBallModelId, 'drive-model-0');
-  assert.deepEqual(firstRotation, ['drive-model-1', 'drive-model-2', 'drive-model-3', 'drive-model-4', 'drive-model-5']);
+  const schedule = (engine as unknown as { schedulePrivateBallModelChanges: () => void }).schedulePrivateBallModelChanges.bind(engine);
+  const primaryPending = (engine as unknown as { primaryPrivateBallPendingModel: { id: string } | null });
+  const modelIds = () => [primaryPending.primaryPrivateBallPendingModel?.id ?? (engine as unknown as { primaryPrivateBallModelId: string }).primaryPrivateBallModelId, ...balls.map((ball) => ball.pendingModel?.id ?? ball.modelId)];
   for (const ball of balls) ball.loadingModel = true;
   (engine as unknown as { primaryPrivateBallLoadingModel: boolean }).primaryPrivateBallLoadingModel = true;
-  const queueRotation = (engine as unknown as { queuePrivateBallModelRotation: () => void }).queuePrivateBallModelRotation.bind(engine);
-  const applyRotation = (engine as unknown as { applyPendingPrivateBallModelRotation: () => void }).applyPendingPrivateBallModelRotation.bind(engine);
-  queueRotation(); applyRotation();
-  assert.equal((engine as unknown as { privateExtraBallModelRotation: number }).privateExtraBallModelRotation, 1);
+  schedule();
+  const firstRotation = modelIds();
+  assert.equal(new Set(firstRotation).size, 6, 'all active balls get distinct models');
+  assert.ok(firstRotation.every(Boolean));
   (engine as unknown as { primaryPrivateBallLoadingModel: boolean }).primaryPrivateBallLoadingModel = false;
   await assignPrimary();
   for (const ball of balls) { ball.loadingModel = false; await assign(ball); }
-  assert.equal((engine as unknown as { primaryPrivateBallModelId: string }).primaryPrivateBallModelId, 'drive-model-1');
-  assert.deepEqual(balls.map((ball) => ball.modelId), ['drive-model-2', 'drive-model-3', 'drive-model-4', 'drive-model-5', 'drive-model-0']);
+  const firstAppliedIds = [(engine as unknown as { primaryPrivateBallModelId: string }).primaryPrivateBallModelId, ...balls.map((ball) => ball.modelId)];
+  assert.deepEqual(firstAppliedIds, firstRotation);
+
+  for (const ball of balls) ball.loadingModel = true;
+  (engine as unknown as { primaryPrivateBallLoadingModel: boolean }).primaryPrivateBallLoadingModel = true;
+  schedule();
+  const secondRotation = modelIds();
+  assert.equal(new Set(secondRotation).size, 6, 'the next complete set is unique too');
+  assert.ok(secondRotation.every((id, index) => id !== firstAppliedIds[index]), 'every ball receives a different model on the next goal');
+  assert.ok(secondRotation.every((id) => !firstAppliedIds.includes(id)), 'use unseen models before cycling back to older ones');
+  (engine as unknown as { primaryPrivateBallLoadingModel: boolean }).primaryPrivateBallLoadingModel = false;
+  await assignPrimary();
+  for (const ball of balls) { ball.loadingModel = false; await assign(ball); }
+  const secondAppliedIds = [(engine as unknown as { primaryPrivateBallModelId: string }).primaryPrivateBallModelId, ...balls.map((ball) => ball.modelId)];
+  assert.deepEqual(secondAppliedIds, secondRotation);
   assert.ok(balls.every((ball) => ball.state.customModel?.userData.privateDriveBallModel === true));
   assert.equal(primaryBall.customModel?.userData.privateDriveBallModel, true);
   assert.equal(primaryDefaultMesh.visible, false);
@@ -185,9 +196,9 @@ test('private match model preloading prioritizes active balls and warms the full
   const warmed: string[] = [];
   const pool = Array.from({ length: 6 }, (_, i) => ({ id: `model-${i}`, folderName: `ball-${i}` }));
   Object.assign(engine, {
-    arenaMode: 'normal', privateExtraBallModelRotation: 0,
+    arenaMode: 'normal',
     privateMatchSettings: { enabled: true, mode: 'normal', ballCount: 4, mutations: [] },
-    privateExtraBalls: Array.from({ length: 5 }), gocarDrivePool: pool,
+    privateExtraBalls: Array.from({ length: 5 }, () => ({ modelId: null, pendingModel: null })), gocarDrivePool: pool,
     getOrBuildDriveTemplate: async (picked: { id: string }) => { warmed.push(picked.id); return { root: new THREE.Group(), label: picked.id }; },
   });
   (engine as unknown as { preloadPrivateDriveBallModels: () => void }).preloadPrivateDriveBallModels();
@@ -240,7 +251,7 @@ test('scoring with a private ball keeps the score presentation and replay on tha
   Object.assign(engine, {
     arenaMode: 'normal', ball: scorerState, primaryBall: primary, activePrivateExtraBall: extra, privateExtraBalls: activeExtras, playElapsed: 2,
     privateMatchSettings: { enabled: true, mode: 'normal', ballCount: 4, mutations: [] },
-    privateExtraBallModelRotation: 0, primaryPrivateBallModelVersion: 1, primaryPrivateBallLoadingModel: false, gocarDrivePool: [], gocarDriveInventory: [],
+    primaryPrivateBallModelVersion: 1, primaryPrivateBallLoadingModel: false, gocarDrivePool: [], gocarDriveInventory: [],
     scoreBlue: 0, scoreOrange: 0, mysteryMatch: null, goalCamFocus: new THREE.Vector3(),
     goalExploded: false, goalRollElapsed: 0, replayExplosionAt: null, ballReplayFrames: [],
     sound: { setBoost: () => undefined, playBeep: () => undefined },
@@ -250,7 +261,6 @@ test('scoring with a private ball keeps the score presentation and replay on tha
   score('blue');
   assert.equal((engine as unknown as { goalBallForCelebration: object }).goalBallForCelebration, scorerState);
   assert.equal((engine as unknown as { privateExtraBallRotationPending: boolean }).privateExtraBallRotationPending, false);
-  assert.equal((engine as unknown as { privateExtraBallModelRotation: number }).privateExtraBallModelRotation, 1);
   assert.equal((engine as unknown as { primaryPrivateBallModelVersion: number }).primaryPrivateBallModelVersion, 2, 'primary model rotation should start immediately');
   assert.ok(activeExtras.every((ball) => ball.modelVersion === 2), 'every extra ball model should start rotating immediately');
   assert.deepEqual([primaryDefaultMesh, ...activeExtras.map((ball) => ball.defaultMesh)].map((mesh) => mesh.material.color.getHexString()), originalColors, 'goal rotation changes complete models without changing tint');

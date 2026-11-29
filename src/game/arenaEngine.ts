@@ -217,6 +217,7 @@ interface PrivateExtraBall {
   modelId: string | null;
   loadingModel: boolean;
   modelVersion: number;
+  pendingModel?: DrivePickedBall | null;
   scored: boolean;
   released: boolean;
   pinsKnocked: number;
@@ -494,11 +495,12 @@ export class ArenaEngine {
   private goalBallForCelebration: BallState | null = null;
   private privateMatchSettings: PrivateMatchSettings = normalizePrivateMatchSettings({ enabled: false });
   private privateMutationSet = new Set<PrivateMutationId>();
-  private privateExtraBallModelRotation = 0;
   private privateExtraBallRotationPending = false;
   private primaryPrivateBallModelId: string | null = null;
   private primaryPrivateBallModelVersion = 0;
   private primaryPrivateBallLoadingModel = false;
+  private primaryPrivateBallPendingModel: DrivePickedBall | null = null;
+  private privateBallModelCycleUsedIds = new Set<string>();
   private privateExtraBalls: PrivateExtraBall[] = [];
   private privateBallInstances: THREE.Group[] | null = null;
   private privateBallShadowGeometry = new THREE.RingGeometry(BASE_BALL_R * 0.72, BASE_BALL_R * 1.05, 24);
@@ -654,10 +656,8 @@ export class ArenaEngine {
           : this.getGocarBallCountForMatch();
         for (const contestant of this.gocarContestants) this.setContestantBallCount(contestant, target, contestant.holeIndex);
       } else if (this.privateMatchSettings?.enabled) {
+        this.schedulePrivateBallModelChanges();
         this.preloadPrivateDriveBallModels();
-        if (this.privateMatchSettings.ballCount > 1) void this.assignPrivatePrimaryBallModel();
-        const count = Math.min(this.privateExtraBalls.length, this.privateMatchSettings.ballCount - 1);
-        for (let i = 0; i < count; i++) void this.assignPrivateExtraBallModel(this.privateExtraBalls[i]);
       }
       this.resetPrivateExtraBalls();
       this.emitHudSnapshot(true);
@@ -1334,7 +1334,12 @@ export class ArenaEngine {
     }
     this.gocarDrivePool = [...balls];
     this.gocarDriveInventory = [...inventory];
-    for (const ball of this.privateExtraBalls ?? []) ball.modelVersion++;
+    this.privateBallModelCycleUsedIds.clear();
+    this.primaryPrivateBallPendingModel = null;
+    for (const ball of this.privateExtraBalls ?? []) {
+      ball.modelVersion++;
+      ball.pendingModel = null;
+    }
     this.primaryPrivateBallModelVersion++;
     this.gocarDriveToken = accessToken;
     if (this.isGocarMode() && this.gocarContestants.length > 0) {
@@ -1342,10 +1347,8 @@ export class ArenaEngine {
     }
     for (const rival of this.bowlingRivals ?? []) void this.assignBowlingRivalModel(rival);
     if (this.privateMatchSettings?.enabled && !this.isGocarMode()) {
+      this.schedulePrivateBallModelChanges();
       this.preloadPrivateDriveBallModels();
-      if (this.privateMatchSettings.ballCount > 1) void this.assignPrivatePrimaryBallModel();
-      const count = Math.min(this.privateExtraBalls.length, this.privateMatchSettings.ballCount - 1);
-      for (let i = 0; i < count; i++) void this.assignPrivateExtraBallModel(this.privateExtraBalls[i]);
     }
     for (const rival of this.baseballContestants ?? []) if (rival.index) void this.assignBaseballModel(rival);
   }
@@ -3933,16 +3936,8 @@ export class ArenaEngine {
   private applyPendingPrivateBallModelRotation(): void {
     if (!this.privateExtraBallRotationPending) return;
     this.privateExtraBallRotationPending = false;
-    this.privateExtraBallModelRotation++;
     if (!this.privateMatchSettings?.enabled || this.isGocarMode() || this.privateMatchSettings.ballCount <= 1) return;
-    this.primaryPrivateBallModelVersion++;
-    if (!this.primaryPrivateBallLoadingModel) void this.assignPrivatePrimaryBallModel();
-    const count = Math.min(this.privateExtraBalls.length, this.privateMatchSettings.ballCount - 1);
-    for (let i = 0; i < count; i++) {
-      const ball = this.privateExtraBalls[i];
-      ball.modelVersion++;
-      if (!ball.loadingModel) void this.assignPrivateExtraBallModel(ball);
-    }
+    this.schedulePrivateBallModelChanges();
   }
 
   private makePrivateDriveBallModel(template: THREE.Object3D): THREE.Group {
@@ -3981,35 +3976,134 @@ export class ArenaEngine {
     ball.customModel = null;
   }
 
+  private schedulePrivateBallModelChanges(): void {
+    if (!this.privateMatchSettings?.enabled || this.isGocarMode() || this.privateMatchSettings.ballCount <= 1) return;
+    const activeCount = Math.min(this.privateExtraBalls.length, this.privateMatchSettings.ballCount - 1);
+    const slots: Array<{
+      currentId: string | null;
+      pendingId: string | null;
+      setPending: (picked: DrivePickedBall | null) => void;
+      bumpVersion: () => void;
+      assign: () => void;
+    }> = [];
+    if (this.primaryBall) slots.push({
+      currentId: this.primaryPrivateBallModelId,
+      pendingId: this.primaryPrivateBallPendingModel?.id ?? null,
+      setPending: (picked) => { this.primaryPrivateBallPendingModel = picked; },
+      bumpVersion: () => { this.primaryPrivateBallModelVersion++; },
+      assign: () => { if (!this.primaryPrivateBallLoadingModel) void this.assignPrivatePrimaryBallModel(); },
+    });
+    for (let i = 0; i < activeCount; i++) {
+      const ball = this.privateExtraBalls[i];
+      slots.push({
+        currentId: ball.modelId,
+        pendingId: ball.pendingModel?.id ?? null,
+        setPending: (picked) => { ball.pendingModel = picked; },
+        bumpVersion: () => { ball.modelVersion++; },
+        assign: () => { if (!ball.loadingModel) void this.assignPrivateExtraBallModel(ball); },
+      });
+    }
+    const pool = [...new Map(this.gocarDrivePool.map((model) => [model.id, model])).values()];
+    if (pool.length) {
+      if (pool.every((model) => this.privateBallModelCycleUsedIds.has(model.id))) this.privateBallModelCycleUsedIds.clear();
+      const occupied = new Set<string>();
+      for (const slot of slots) {
+        if (slot.currentId) occupied.add(slot.currentId);
+        if (slot.pendingId) occupied.add(slot.pendingId);
+      }
+      const shuffle = <T,>(items: T[]): T[] => {
+        for (let i = items.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [items[i], items[j]] = [items[j], items[i]];
+        }
+        return items;
+      };
+      const findUniquePlan = (preferFresh: boolean): Array<DrivePickedBall | null> | null => {
+        const plan: Array<DrivePickedBall | null> = Array(slots.length).fill(null);
+        const used = new Set<string>();
+        const order = slots.map((_, i) => i).sort((a, b) => {
+          const count = (index: number) => pool.filter((model) =>
+            model.id !== slots[index].currentId && model.id !== slots[index].pendingId &&
+            (!preferFresh || (!occupied.has(model.id) && !this.privateBallModelCycleUsedIds.has(model.id))),
+          ).length;
+          return count(a) - count(b);
+        });
+        const visit = (depth: number): boolean => {
+          if (depth === order.length) return true;
+          const slotIndex = order[depth];
+          const slot = slots[slotIndex];
+          const candidates = shuffle(pool.filter((model) =>
+            model.id !== slot.currentId && model.id !== slot.pendingId && !used.has(model.id) &&
+            (!preferFresh || (!occupied.has(model.id) && !this.privateBallModelCycleUsedIds.has(model.id))),
+          ));
+          if (!preferFresh) candidates.sort((a, b) => {
+            const score = (model: DrivePickedBall) => (this.privateBallModelCycleUsedIds.has(model.id) ? 2 : 0) + (occupied.has(model.id) ? 1 : 0);
+            return score(a) - score(b);
+          });
+          for (const candidate of candidates) {
+            used.add(candidate.id);
+            plan[slotIndex] = candidate;
+            if (visit(depth + 1)) return true;
+            used.delete(candidate.id);
+            plan[slotIndex] = null;
+          }
+          return false;
+        };
+        return visit(0) ? plan : null;
+      };
+      const plan = findUniquePlan(true) ?? findUniquePlan(false);
+      if (plan) {
+        for (let i = 0; i < slots.length; i++) {
+          slots[i].setPending(plan[i]);
+          const picked = plan[i];
+          if (picked) this.privateBallModelCycleUsedIds.add(picked.id);
+        }
+      } else {
+        // If the pool is smaller than the active ball count, still change each ball and avoid duplicates where possible.
+        const reserved = new Set<string>();
+        for (const slot of slots) {
+          let candidates = pool.filter((model) => model.id !== slot.currentId && model.id !== slot.pendingId && !reserved.has(model.id));
+          if (!candidates.length) candidates = pool.filter((model) => model.id !== slot.currentId && model.id !== slot.pendingId);
+          candidates.sort((a, b) => Number(this.privateBallModelCycleUsedIds.has(a.id)) - Number(this.privateBallModelCycleUsedIds.has(b.id)));
+          const picked = candidates[Math.floor(Math.random() * candidates.length)] ?? null;
+          slot.setPending(picked);
+          if (picked) {
+            reserved.add(picked.id);
+            this.privateBallModelCycleUsedIds.add(picked.id);
+          }
+        }
+      }
+    } else {
+      for (const slot of slots) slot.setPending(null);
+    }
+    for (const slot of slots) {
+      slot.bumpVersion();
+      slot.assign();
+    }
+  }
+
   private preloadPrivateDriveBallModels(): void {
     if (!this.privateMatchSettings?.enabled || this.isGocarMode() || this.gocarDrivePool.length === 0) return;
     const pool = this.gocarDrivePool;
     const preferred = new Set<string>();
-    const rotation = this.privateExtraBallModelRotation;
-    const addAt = (offset: number) => {
-      const picked = pool[(rotation + offset) % pool.length];
-      if (picked) preferred.add(picked.id);
-    };
-    if (this.privateMatchSettings.ballCount > 1) addAt(0);
+    if (this.primaryPrivateBallPendingModel) preferred.add(this.primaryPrivateBallPendingModel.id);
+    else if (this.primaryPrivateBallModelId) preferred.add(this.primaryPrivateBallModelId);
     const extraCount = Math.min(this.privateExtraBalls.length, this.privateMatchSettings.ballCount - 1);
-    for (let i = 0; i < extraCount; i++) addAt(i + 1);
+    for (let i = 0; i < extraCount; i++) {
+      const ball = this.privateExtraBalls[i];
+      if (ball.pendingModel) preferred.add(ball.pendingModel.id);
+      else if (ball.modelId) preferred.add(ball.modelId);
+    }
     const ordered = [
       ...pool.filter((picked) => preferred.has(picked.id)),
       ...pool.filter((picked) => !preferred.has(picked.id)),
     ];
-    for (const picked of ordered) {
-      void this.getOrBuildDriveTemplate(picked).catch(() => undefined);
-    }
+    for (const picked of ordered) void this.getOrBuildDriveTemplate(picked).catch(() => undefined);
   }
 
-  private async pickNextPrivateBallModel(currentId: string | null, offset: number): Promise<DrivePickedBall | null> {
-    const pool = this.gocarDrivePool;
-    if (pool.length) {
-      for (let step = 0; step < pool.length; step++) {
-        const candidate = pool[(offset + this.privateExtraBallModelRotation + step) % pool.length];
-        if (candidate.id !== currentId) return candidate;
-      }
-    }
+  private async pickNextPrivateBallModel(currentId: string | null): Promise<DrivePickedBall | null> {
+    const pool = this.gocarDrivePool.filter((model) => model.id !== currentId);
+    if (pool.length) return pool[Math.floor(Math.random() * pool.length)];
     return this.pickNextDriveBallCandidate(currentId, new Set());
   }
 
@@ -4021,7 +4115,7 @@ export class ArenaEngine {
     const alive = () => !this.disposed && this.primaryBall === primary && this.primaryPrivateBallModelVersion === version;
     this.primaryPrivateBallLoadingModel = true;
     try {
-      const picked = await this.pickNextPrivateBallModel(this.primaryPrivateBallModelId, 0);
+      const picked = this.primaryPrivateBallPendingModel ?? await this.pickNextPrivateBallModel(this.primaryPrivateBallModelId);
       if (!picked || !alive()) return;
       const template = await this.getOrBuildDriveTemplate(picked);
       if (!alive()) return;
@@ -4031,6 +4125,7 @@ export class ArenaEngine {
       primary.customModel = wrapper;
       primary.defaultMesh.visible = false;
       this.primaryPrivateBallModelId = picked.id;
+      if (this.primaryPrivateBallPendingModel?.id === picked.id) this.primaryPrivateBallPendingModel = null;
     } catch { /* Keep the current ball model if Drive is unavailable. */ }
     finally {
       this.primaryPrivateBallLoadingModel = false;
@@ -4075,7 +4170,7 @@ export class ArenaEngine {
     const alive = () => !this.disposed && ball.modelVersion === version && this.privateExtraBalls.includes(ball);
     ball.loadingModel = true;
     try {
-      const picked = await this.pickNextPrivateBallModel(ball.modelId, index + 1);
+      const picked = ball.pendingModel ?? await this.pickNextPrivateBallModel(ball.modelId);
       if (!picked || !alive()) return;
       const template = await this.getOrBuildDriveTemplate(picked);
       if (!alive()) return;
@@ -4085,6 +4180,7 @@ export class ArenaEngine {
       ball.state.customModel = wrapper;
       ball.defaultMesh.visible = false;
       ball.modelId = picked.id;
+      if (ball.pendingModel?.id === picked.id) ball.pendingModel = null;
     } catch { /* Keep the current ball model if Drive is unavailable. */ }
     finally {
       ball.loadingModel = false;
