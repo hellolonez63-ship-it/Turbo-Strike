@@ -14,6 +14,7 @@
     "bench:gocar-spawner": "tsx tests/benchmarkGocarSpawner.ts",
     "bench:gocar-routes": "tsx tests/benchmarkGocarRoutes.ts",
     "bench:gocar-transforms": "tsx tests/benchmarkGocarTransforms.ts",
+    "build:rocketsim-wasm": "bash scripts/build-rocketsim-wasm.sh",
     "cf:build": "wrangler deploy --dry-run --outdir=.cache/cloudflare",
     "cf:dev": "wrangler dev --ip 0.0.0.0 --port 8788",
     "cf:test": "npm run cf:build && node tests/cloudflareRuntime.mjs"

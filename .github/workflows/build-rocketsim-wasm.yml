@@ -1,0 +1,33 @@
+name: Build RocketSim WASM
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [arena/24112825-turbo-strike]
+    paths:
+      - .github/workflows/build-rocketsim-wasm.yml
+      - scripts/build-rocketsim-wasm.sh
+      - scripts/verify-rocketsim-wasm.mjs
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build and verify the pinned RocketSim runtime
+        run: bash scripts/build-rocketsim-wasm.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rocketsim-wasm
+          path: public/rocketsim_wasm.wasm
+          if-no-files-found: error
+          retention-days: 14
