@@ -185,6 +185,17 @@ export interface CarState {
   carModel: CarModelId;
   wheelSpin: number;
   steerVisual: number;
+  /** Browser-native RocketSim port state; absent on legacy/synthetic fixtures. */
+  rocketAngularVelocity?: THREE.Vector3;
+  rocketHandbrake?: number;
+  rocketJumpHeld?: boolean;
+  rocketJumping?: boolean;
+  rocketJumpTime?: number;
+  rocketJumpHoldBroken?: boolean;
+  rocketHasJumped?: boolean;
+  rocketHasDoubleJumped?: boolean;
+  rocketHasFlipped?: boolean;
+  rocketAirSinceJump?: number;
   mesh?: THREE.Group;
 }
 

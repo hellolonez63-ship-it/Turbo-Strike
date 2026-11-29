@@ -1,6 +1,15 @@
 import { MenuShowroom } from './menuShowroom';
 import { GOAL_EXPLOSIONS, WHEEL_STYLES } from './garageCatalog';
 import { applyImpactAngularImpulse } from './ballPhysics';
+import {
+  applyRocketSimCarBallContact,
+  resetRocketSimFlipOnLanding,
+  ROCKETSIM_BALL_DRAG,
+  ROCKETSIM_BALL_RESTITUTION,
+  ROCKETSIM_GRAVITY,
+  ROCKETSIM_MAX_BALL_SPEED,
+  stepRocketSimCar,
+} from './rocketLeaguePhysics';
 import { avoidTennisServeLane, driveToTarget, predictAiIntercept, recoverAiMotion, tennisChaser, tennisCoverTarget } from './aiMovement';
 import { difficultyProfile, difficultyAimError, parseDifficulty, tuneAiControls, type AiDifficulty } from './difficulty';
 import * as THREE from 'three';
@@ -3755,6 +3764,15 @@ export class ArenaEngine {
       carModel,
       wheelSpin: 0,
       steerVisual: 0,
+      rocketAngularVelocity: new THREE.Vector3(),
+      rocketHandbrake: 0,
+      rocketJumpHeld: false,
+      rocketJumping: false,
+      rocketJumpTime: 0,
+      rocketJumpHoldBroken: false,
+      rocketHasJumped: false,
+      rocketHasDoubleJumped: false,
+      rocketHasFlipped: false,
     };
   }
 
@@ -5125,7 +5143,7 @@ export class ArenaEngine {
     const steer =
       (this.keys['KeyA'] || this.keys['ArrowLeft'] ? 1 : 0) -
       (this.keys['KeyD'] || this.keys['ArrowRight'] ? 1 : 0);
-    const jump = this.jumpBuffered;
+    const jump = this.jumpBuffered || !!this.keys['KeyK'];
     this.jumpBuffered = false;
     return {
       throttle,
@@ -6001,6 +6019,24 @@ export class ArenaEngine {
     return out;
   }
 
+  private usesRocketSimCarPhysics(): boolean {
+    const coreModes: ArenaMode[] = ['normal', 'closing', 'giant', 'supergiant', 'pinch_challenge', 'hoops'];
+    if (!coreModes.includes(this.arenaMode) || this.cars.length > 200 || this.isGocarMode()) return false;
+    if (this.privateMatchSettings?.enabled && this.privateMatchSettings.mutations.length > 0) return false;
+    return true;
+  }
+
+  private usesRocketSimBallPhysics(): boolean {
+    const supportedModes: ArenaMode[] = ['normal', 'closing', 'giant', 'supergiant', 'pinch_challenge', 'hoops'];
+    if (!supportedModes.includes(this.arenaMode)) return false;
+    const physicsMutations: PrivateMutationId[] = [
+      'zero_gravity', 'super_gravity', 'heavy_ball', 'feather_ball', 'moon_gravity',
+      'sticky_ball', 'low_friction', 'soft_bounce', 'super_bounce', 'chaos_bounce',
+      'turbo_kick', 'curveball',
+    ];
+    return !physicsMutations.some((mutation) => this.hasPrivateMutation(mutation));
+  }
+
   private updateCar(
     car: CarState,
     input: CarInput,
@@ -6023,6 +6059,81 @@ export class ArenaEngine {
     _fwd.set(0, 0, -1).applyQuaternion(car.quat).normalize();
     _up.set(0, 1, 0).applyQuaternion(car.quat).normalize();
     _rgt.set(1, 0, 0).applyQuaternion(car.quat).normalize();
+
+    if (this.usesRocketSimCarPhysics()) {
+      const wasGrounded = car.grounded;
+      const forwardSpeedBefore = car.vel.dot(_fwd);
+      const events = stepRocketSimCar(car, input, dt, infBoost);
+      if (infBoost) car.boost = 100;
+      if (car.isPlayer) {
+        this.sound.setBoost(events.boosting, Math.min(1, car.vel.length() / 46));
+        if (events.jumped) {
+          this.sound.playJump(false);
+          this.pushReplaySound(this.playElapsed, 'jump', 1, false);
+        } else if (events.doubleJumped || events.dodged) {
+          this.sound.playJump(true);
+          this.pushReplaySound(this.playElapsed, 'jump', 1, true);
+        }
+        const wheelR = this.heroCarVisual?.wheelRadii[0] ?? 0.6;
+        car.wheelSpin -= (forwardSpeedBefore * posDt) / Math.max(0.3, wheelR);
+        const targetSteer = input.steer * 0.42;
+        car.steerVisual += (targetSteer - car.steerVisual) * Math.min(1, 16 * dt);
+      }
+      if (events.boosting) {
+        car.boostTick += dt;
+        const flameInterval = car.isPlayer
+          ? 0.025
+          : this.cars.length > 15000 ? 4.5
+            : this.cars.length > 4000 ? 2.6
+              : this.cars.length > 800 ? 0.95
+                : this.cars.length > 200 ? 0.45
+                  : this.cars.length > 40 ? 0.14 : 0.04;
+        if (car.boostTick > flameInterval) {
+          car.boostTick = 0;
+          _v0.copy(car.pos).addScaledVector(_fwd, -2.5).addScaledVector(_up, 0.25);
+          this.spawnBoostFlame(_v0, _fwd, car.vel.length());
+        }
+      }
+
+      if (!skipArenaCollision) {
+        const col = this.resolveArenaCollision(car.pos, car.vel, 1.05, 0.12);
+        _up.set(0, 1, 0).applyQuaternion(car.quat).normalize();
+        const wheelLikeSurfaceContact = !!col.hitNormal && col.hitNormal.dot(_up) > 0.65;
+        if (col.hitNormal && col.hitNormal.y >= 0.42) {
+          car.grounded = true;
+          car.groundNormal.copy(col.hitNormal);
+        } else if (car.pos.y <= 1.22 && car.vel.y <= 2.5) {
+          car.grounded = true;
+          car.groundNormal.set(0, 1, 0);
+        } else {
+          car.grounded = false;
+          car.groundNormal.set(0, 1, 0);
+        }
+        if (!wasGrounded && car.grounded) resetRocketSimFlipOnLanding(car);
+        else if (wheelLikeSurfaceContact && !wasGrounded) {
+          resetRocketSimFlipOnLanding(car);
+          car.rocketHasJumped = true;
+        }
+      }
+      if (!infBoost && (car.isPlayer || this.cars.length <= 200)) {
+        for (const pad of this.boostPads) {
+          if (pad.cooldown > 0 || car.boost >= 100) continue;
+          if (car.pos.distanceToSquared(pad.pos) < (pad.big ? 11 : 7)) {
+            car.boost = Math.min(100, car.boost + pad.amount);
+            pad.cooldown = pad.maxCooldown;
+            pad.orb.visible = false;
+            if (car.isPlayer) {
+              this.sound.playPickup(pad.big);
+              this.pushReplaySound(this.playElapsed, 'pickup', 1, pad.big);
+            }
+          }
+        }
+      }
+      const q = car.quat;
+      const qLenSq = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+      if (Math.abs(qLenSq - 1) > 1e-4) q.normalize();
+      return;
+    }
 
     if (input.jump && car.jumpsLeft > 0) {
       if (car.grounded) {
@@ -6321,6 +6432,7 @@ export class ArenaEngine {
     const isTower = this.isTowerLikeMode();
     const isHoop = this.isHoopMode();
     const isPinball = this.isPinballMode();
+    const rocketBallPhysics = this.usesRocketSimBallPhysics();
     const maxStep = Math.min(1.0, Math.max(0.45, this.ball.radius * 0.35));
     const speed = this.ball.vel.length();
     const steps = Math.min(
@@ -6328,25 +6440,27 @@ export class ArenaEngine {
       Math.max(1, Math.ceil((speed * dt) / maxStep)),
     );
     const sdt = dt / steps;
-    const baseGravity = this.mysteryMatch?.gravity ?? (this.arenaMode === 'volleycar' ? VOLLEY_GRAVITY : isPinball ? 8.8 : 17.5);
+    const baseGravity = this.mysteryMatch?.gravity ?? (rocketBallPhysics ? ROCKETSIM_GRAVITY : this.arenaMode === 'volleycar' ? VOLLEY_GRAVITY : isPinball ? 8.8 : 17.5);
     const gravityScale = this.hasPrivateMutation('zero_gravity') ? 0
       : this.hasPrivateMutation('super_gravity') ? 2.3
         : this.hasPrivateMutation('heavy_ball') ? 1.65
           : this.hasPrivateMutation('feather_ball') ? 0.55 : 1;
     const ballGravity = baseGravity * gravityScale * (this.hasPrivateMutation('moon_gravity') ? 0.32 : 1);
-    const ballDrag = this.hasPrivateMutation('sticky_ball') ? -0.16
+    const ballDrag = rocketBallPhysics ? -ROCKETSIM_BALL_DRAG : this.hasPrivateMutation('sticky_ball') ? -0.16
       : this.hasPrivateMutation('low_friction') ? -0.012 : isTower ? -0.025 : isPinball ? -0.018 : -0.07;
-    const ballRestitution = this.hasPrivateMutation('chaos_bounce') ? 1.28
+    const ballRestitution = rocketBallPhysics ? ROCKETSIM_BALL_RESTITUTION : this.hasPrivateMutation('chaos_bounce') ? 1.28
       : this.hasPrivateMutation('soft_bounce') ? 0.55
         : this.hasPrivateMutation('super_bounce') ? 1.08 : isPinball ? 0.98 : isTower ? 0.9 : 0.85;
     const maxAngSpeed = superfast || isTower || isPinball ? 88 : 38;
-    const modeMaxSpd = superfast
-      ? this.ballMaxSpeed
-      : isPinball
-        ? 220
-        : isTower
-          ? TOWER_BALL_MAX_SPEED
-          : BASE_BALL_MAX_SPEED;
+    const modeMaxSpd = rocketBallPhysics
+      ? ROCKETSIM_MAX_BALL_SPEED
+      : superfast
+        ? this.ballMaxSpeed
+        : isPinball
+          ? 220
+          : isTower
+            ? TOWER_BALL_MAX_SPEED
+            : BASE_BALL_MAX_SPEED;
 
     // Spatial-grid broadphase for dense super-high duels (avoids scanning 70,000 cars or testing 1000s of overlapping cars)
     const carCount = this.cars.length;
@@ -6639,9 +6753,15 @@ export class ArenaEngine {
             this.carBallHitStamp[car.idx] = this.simFrameCounter;
             if (!goalNow) this.ballHitCarThisFrame = true;
             const carSpd = car.vel.length();
-            const fresh = !goalNow && superfast && car.hitCooldown <= 0 && -vn > 3;
-            const evTime = frameStartT + ((s + 1) / steps) * dt;
+            let fresh = false;
             let mult = 1;
+            const evTime = frameStartT + ((s + 1) / steps) * dt;
+            if (rocketBallPhysics) {
+              applyRocketSimCarBallContact(this.ball, car, normal, _ballVelBeforeHit, _fwd);
+              applyImpactAngularImpulse(this.ball.angVel, normal, _ballVelBeforeHit, this.ball.vel, rBall);
+              if (this.ball.vel.length() > modeMaxSpd) this.ball.vel.setLength(modeMaxSpd);
+            } else {
+              fresh = !goalNow && superfast && car.hitCooldown <= 0 && -vn > 3;
             if (fresh) {
               mult = this.rollSuperfastMultiplier();
               this.ballMaxSpeed += SUPERFAST_STEP * mult;
@@ -6728,6 +6848,7 @@ export class ArenaEngine {
             const angSq = this.ball.angVel.lengthSq();
             if (angSq > spinCap * spinCap) {
               this.ball.angVel.multiplyScalar(spinCap / Math.sqrt(angSq));
+            }
             }
 
             if (this.mysteryMatch?.closedGoals && !goalNow) {
@@ -7529,6 +7650,7 @@ export class ArenaEngine {
       c.groundNormal.set(0, 1, 0);
       c.jumpsLeft = 2;
       c.flipTimer = 0;
+      resetRocketSimFlipOnLanding(c, true);
       c.hitCooldown = 0;
       c.isBoosting = false;
       c.aiInputReady = false;
@@ -8065,6 +8187,7 @@ export class ArenaEngine {
       c.vel.set(0, 0, 0); c.quat.setFromAxisAngle(_yAxis, side > 0 ? 0 : Math.PI);
       c.boost = 100; c.grounded = true; c.groundNormal.set(0, 1, 0);
       c.jumpsLeft = 2; c.flipTimer = c.hitCooldown = 0; c.isBoosting = false;
+      resetRocketSimFlipOnLanding(c, true);
       c.airTime = 0; c.wheelSpin = c.steerVisual = 0;
       if (this.isSportsFfa() && world.mode === 'volleycar') {
         const p = sectorPosition(c.idx, 52);
@@ -10282,7 +10405,7 @@ export class ArenaEngine {
     const isPinball = this.isPinballMode();
     const ballKph = this.ball ? Math.round(this.ball.vel.length() * 2.2) : 0;
     const capKph = Math.round(
-      (superfast ? this.ballMaxSpeed : isPinball ? 220 : isTower ? TOWER_BALL_MAX_SPEED : BASE_BALL_MAX_SPEED) * 2.2,
+      (this.usesRocketSimBallPhysics() ? ROCKETSIM_MAX_BALL_SPEED : superfast ? this.ballMaxSpeed : isPinball ? 220 : isTower ? TOWER_BALL_MAX_SPEED : BASE_BALL_MAX_SPEED) * 2.2,
     );
     let ballReadout = `BALL: ${ballKph} KPH · MAX: ${capKph} KPH`;
     if (this.arenaMode === 'pinch_challenge') {
