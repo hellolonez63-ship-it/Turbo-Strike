@@ -2382,6 +2382,7 @@ export class ArenaEngine {
       this.ball.customModel = null;
     }
     if (this.ball.defaultMesh) {
+      if (this.ball.defaultMesh.parent !== this.ball.mesh) this.ball.mesh.add(this.ball.defaultMesh);
       this.ball.defaultMesh.visible = true;
       const mat = this.ball.defaultMesh.material;
       if (this.proBallTextures) {
@@ -3976,6 +3977,15 @@ export class ArenaEngine {
     ball.customModel = null;
   }
 
+  private removePrivateBallFallbackSphere(ball: BallState): void {
+    const fallback = ball.defaultMesh;
+    if (!fallback || !fallback.parent) return;
+    fallback.parent.remove(fallback);
+    fallback.visible = false;
+    // The sphere geometry is shared by the primary and extra fallback meshes.
+    fallback.material.dispose();
+  }
+
   private schedulePrivateBallModelChanges(): void {
     if (!this.privateMatchSettings?.enabled || this.isGocarMode() || this.privateMatchSettings.ballCount <= 1) return;
     const activeCount = Math.min(this.privateExtraBalls.length, this.privateMatchSettings.ballCount - 1);
@@ -4123,7 +4133,7 @@ export class ArenaEngine {
       this.removePrivateBallCustomModel(primary);
       primary.mesh.add(wrapper);
       primary.customModel = wrapper;
-      primary.defaultMesh.visible = false;
+      this.removePrivateBallFallbackSphere(primary);
       this.primaryPrivateBallModelId = picked.id;
       if (this.primaryPrivateBallPendingModel?.id === picked.id) this.primaryPrivateBallPendingModel = null;
     } catch { /* Keep the current ball model if Drive is unavailable. */ }
@@ -4178,7 +4188,7 @@ export class ArenaEngine {
       this.removePrivateBallCustomModel(ball.state);
       ball.mesh.add(wrapper);
       ball.state.customModel = wrapper;
-      ball.defaultMesh.visible = false;
+      this.removePrivateBallFallbackSphere(ball.state);
       ball.modelId = picked.id;
       if (ball.pendingModel?.id === picked.id) ball.pendingModel = null;
     } catch { /* Keep the current ball model if Drive is unavailable. */ }

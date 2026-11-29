@@ -135,7 +135,7 @@ test('private multiballs assign distinct Drive models across the full loaded poo
     mesh.add(defaultMesh);
     const pos = new THREE.Vector3();
     const vel = new THREE.Vector3();
-    const state = { pos, vel, lastTouchTeam: null, lastTouchName: 'STRIKER', mesh, customModel: null as THREE.Group | null };
+    const state = { pos, vel, lastTouchTeam: null, lastTouchName: 'STRIKER', mesh, defaultMesh, customModel: null as THREE.Group | null };
     return {
       mesh, defaultMesh, state, modelId: null as string | null, pendingModel: null as { id: string; folderName: string } | null, loadingModel: false, modelVersion: 1,
       scored: false, released: false, pinsKnocked: 0, lastTouchTeam: null,
@@ -189,6 +189,8 @@ test('private multiballs assign distinct Drive models across the full loaded poo
   assert.ok(balls.every((ball) => ball.state.customModel?.userData.privateDriveBallModel === true));
   assert.equal(primaryBall.customModel?.userData.privateDriveBallModel, true);
   assert.equal(primaryDefaultMesh.visible, false);
+  assert.equal(primaryDefaultMesh.parent, null, 'do not leave the standard textured sphere underneath the model');
+  assert.ok(balls.every((ball) => ball.defaultMesh.parent === null), 'remove each standard sphere once its real model is installed');
 });
 
 test('private match model preloading prioritizes active balls and warms the full pool', () => {
