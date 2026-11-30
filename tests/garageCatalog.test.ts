@@ -41,6 +41,26 @@ test('all 36 shop bodies resolve to buildable 3D variants and custom wheels equi
   preview.dispose();
 });
 
+test('every catalog body has the upgraded coachwork layers and a finite, correctly scaled silhouette', () => {
+  const signatures = new Set<number>();
+  for (const model of CAR_CATALOG) {
+    const geometry = getCarModelGeometries(model.id);
+    assert.ok(geometry.bodyGeo.attributes.position.count >= 7_000, `${model.name} should include sculpted fenders and its body-kit details`);
+    assert.ok(geometry.darkGeo.attributes.position.count > 700, `${model.name} should have vents, panel breaks, and aero pieces`);
+    assert.ok(geometry.glassGeo.attributes.position.count > 0, `${model.name} should retain its glazing`);
+    for (const layer of [geometry.bodyGeo, geometry.darkGeo, geometry.glassGeo, geometry.rimGeo, geometry.glowGeo, geometry.headlightGeo]) {
+      const positions = layer.attributes.position.array;
+      assert.ok(Array.from(positions).every(Number.isFinite), `${model.name} must not contain invalid vertices`);
+      layer.computeBoundingBox();
+      const bounds = layer.boundingBox!;
+      assert.ok(bounds.max.x - bounds.min.x < 5, `${model.name} body width should remain proportional`);
+      assert.ok(bounds.max.z - bounds.min.z < 9, `${model.name} body length should remain proportional`);
+    }
+    signatures.add(geometry.bodyGeo.attributes.position.count);
+  }
+  assert.ok(signatures.size >= 20, 'the catalog should retain distinct model-specific silhouettes and coachwork kits');
+});
+
 test('Octane matches the supplied image and has its own playable 3D body', () => {
   const octane = CAR_CATALOG.find((body) => body.id === 'octane');
   assert.ok(octane);

@@ -369,6 +369,155 @@ const BODY_VARIANTS: Partial<Record<CarModelId, BodyVariant>> = {
   dingo: { template: 'fennec', width: 1.03, height: 0.99, length: 1.04, kit: 4 },
 };
 
+function stableModelStyle(id: CarModelId): number {
+  let hash = 2166136261;
+  for (let i = 0; i < id.length; i++) hash = Math.imul(hash ^ id.charCodeAt(i), 16777619);
+  return (hash >>> 0) % 5;
+}
+
+/** Add a coherent, model-specific coachwork pass to every catalog body. */
+function addBodyCraftDetails(
+  id: CarModelId,
+  wheels: WheelPlacement[],
+  body: THREE.BufferGeometry[],
+  dark: THREE.BufferGeometry[],
+  rim: THREE.BufferGeometry[],
+  glow: THREE.BufferGeometry[],
+  head: THREE.BufferGeometry[],
+  style: number,
+  variant?: BodyVariant,
+): void {
+  const sx = variant?.width ?? 1;
+  const sy = variant?.height ?? 1;
+  const sz = variant?.length ?? 1;
+  const sideX = Math.max(0.92, ...wheels.map((wheel) => Math.abs(wheel.x) - wheel.width * 0.42));
+  const sideDetailX = sideX + 0.08 * sx;
+  const frontWheels = wheels.filter((wheel) => wheel.isFront);
+  const rearWheels = wheels.filter((wheel) => !wheel.isFront);
+  const frontZ = Math.min(-2.32 * sz, ...frontWheels.map((wheel) => wheel.z - wheel.radius * 0.9));
+  const rearZ = Math.max(2.32 * sz, ...rearWheels.map((wheel) => wheel.z + wheel.radius * 0.9));
+
+  // Sculpted painted arch lips follow each actual wheel instead of using one
+  // rectangular flare for every chassis. Small alloy fasteners finish the edge.
+  for (const wheel of wheels) {
+    for (const side of [-1, 1]) {
+      const archX = side * (Math.abs(wheel.x) + wheel.width * 0.39);
+      const archRadius = wheel.radius + 0.1;
+      body.push(place(new THREE.TorusGeometry(archRadius, 0.075, 6, 24, Math.PI), archX, wheel.y + 0.015, wheel.z, 0, Math.PI / 2));
+      for (const angle of [0.48, 1.18, 1.96, 2.66]) {
+        const bolt = new THREE.SphereGeometry(0.035, 6, 4);
+        rim.push(place(
+          bolt,
+          archX + side * 0.03,
+          wheel.y + Math.sin(angle) * (archRadius + 0.025),
+          wheel.z - Math.cos(angle) * (archRadius + 0.025),
+        ));
+      }
+    }
+  }
+
+  // Door skins, pressed shoulder lines, recessed handles, mirrors, and deep
+  // rocker blades give even the smallest shop chassis a finished side profile.
+  for (const side of [-1, 1]) {
+    body.push(
+      place(new THREE.BoxGeometry(0.12 * sx, 0.16 * sy, 2.18 * sz), side * (sideDetailX - 0.015 * sx), -0.22 * sy, 0.03),
+      place(new THREE.BoxGeometry(0.075 * sx, 0.075 * sy, 1.78 * sz), side * (sideDetailX - 0.01 * sx), 0.17 * sy, 0.02),
+      place(new THREE.BoxGeometry(0.24 * sx, 0.12 * sy, 0.22 * sz), side * (sideX + 0.12 * sx), 0.68 * sy, -0.74 * sz),
+    );
+    dark.push(
+      place(new THREE.BoxGeometry(0.045 * sx, 0.26 * sy, 0.78 * sz), side * sideDetailX, 0.26 * sy, 0.16 * sz),
+      place(new THREE.BoxGeometry(0.035 * sx, 0.055 * sy, 0.18 * sz), side * (sideDetailX + 0.02 * sx), 0.43 * sy, 0.22 * sz),
+      place(new THREE.BoxGeometry(0.1 * sx, 0.075 * sy, 2.36 * sz), side * (sideDetailX + 0.025 * sx), -0.31 * sy, 0.02),
+      place(new THREE.BoxGeometry(0.055 * sx, 0.12 * sy, 0.28 * sz), side * (sideX + 0.1 * sx), 0.65 * sy, -0.74 * sz),
+    );
+    rim.push(place(new THREE.BoxGeometry(0.035 * sx, 0.055 * sy, 0.18 * sz), side * (sideDetailX + 0.04 * sx), 0.45 * sy, 0.22 * sz));
+    glow.push(
+      place(new THREE.BoxGeometry(0.035 * sx, 0.07 * sy, 1.55 * sz), side * (sideDetailX + 0.045 * sx), -0.16 * sy, 0.08),
+      place(new THREE.BoxGeometry(0.035 * sx, 0.06 * sy, 0.38 * sz), side * (sideDetailX + 0.04 * sx), 0.12 * sy, -1.03 * sz),
+    );
+    // Three recessed cooling gills sit behind the front wheel on each flank.
+    for (let vent = 0; vent < 3; vent++) {
+      dark.push(place(
+        new THREE.BoxGeometry(0.035 * sx, 0.035 * sy, 0.14 * sz),
+        side * (sideDetailX + 0.035 * sx), 0.31 * sy, (0.73 + vent * 0.16) * sz,
+      ));
+    }
+  }
+
+  // Deep front opening, floating grille bars, precise LED lamps, and a layered
+  // splitter replace the blank bumper face on simpler legacy/shop templates.
+  dark.push(
+    place(new THREE.BoxGeometry(1.08 * sx, 0.24 * sy, 0.085 * sz), 0, 0.08 * sy, frontZ),
+    place(new THREE.BoxGeometry(2.18 * sx, 0.09 * sy, 0.34 * sz), 0, -0.25 * sy, frontZ + 0.16 * sz),
+  );
+  for (let slat = -2; slat <= 2; slat++) {
+    dark.push(place(new THREE.BoxGeometry(0.035 * sx, 0.18 * sy, 0.035 * sz), slat * 0.19 * sx, 0.08 * sy, frontZ - 0.05 * sz));
+  }
+  for (const side of [-1, 1]) {
+    const lampX = side * 0.83 * sx;
+    if (style === 2 || style === 4) {
+      head.push(place(new THREE.CylinderGeometry(0.13 * sy, 0.16 * sy, 0.09 * sz, 12), lampX, 0.29 * sy, frontZ - 0.035 * sz, Math.PI / 2));
+    } else {
+      head.push(place(new THREE.BoxGeometry(style === 3 ? 0.13 * sx : 0.52 * sx, 0.11 * sy, 0.075 * sz), lampX, 0.29 * sy, frontZ - 0.04 * sz, 0, 0, side * (style === 1 ? -0.12 : 0)));
+    }
+  }
+
+  // Rear diffuser channels, exhaust hardware and a full-width signature lamp.
+  dark.push(
+    place(new THREE.BoxGeometry(1.84 * sx, 0.2 * sy, 0.28 * sz), 0, -0.23 * sy, rearZ - 0.12 * sz),
+    place(new THREE.BoxGeometry(2.0 * sx, 0.07 * sy, 0.12 * sz), 0, 0.28 * sy, rearZ),
+  );
+  for (const x of [-0.66, -0.33, 0, 0.33, 0.66]) {
+    dark.push(place(new THREE.BoxGeometry(0.055 * sx, 0.18 * sy, 0.22 * sz), x * sx, -0.27 * sy, rearZ - 0.15 * sz));
+  }
+  glow.push(place(new THREE.BoxGeometry(1.82 * sx, 0.075 * sy, 0.055 * sz), 0, 0.32 * sy, rearZ + 0.025 * sz));
+
+  // Every car receives one recognizable aero identity, selected by its own
+  // catalog id or deliberate variant kit, rather than a recolor-only upgrade.
+  if (style === 0) {
+    body.push(place(new THREE.BoxGeometry(2.18 * sx, 0.12 * sy, 0.32 * sz), 0, 0.91 * sy, rearZ - 0.22 * sz));
+    dark.push(
+      place(new THREE.BoxGeometry(0.075 * sx, 0.44 * sy, 0.18 * sz), -0.72 * sx, 0.7 * sy, rearZ - 0.27 * sz),
+      place(new THREE.BoxGeometry(0.075 * sx, 0.44 * sy, 0.18 * sz), 0.72 * sx, 0.7 * sy, rearZ - 0.27 * sz),
+    );
+    for (const side of [-1, 1]) dark.push(place(new THREE.BoxGeometry(0.1 * sx, 0.025 * sy, 0.46 * sz), side * 0.43 * sx, 0.53 * sy, -1.42 * sz));
+  } else if (style === 1) {
+    body.push(place(new THREE.BoxGeometry(0.2 * sx, 0.11 * sy, 2.6 * sz), 0, 0.7 * sy, -0.08));
+    for (const side of [-1, 1]) {
+      body.push(place(new THREE.BoxGeometry(0.08 * sx, 0.4 * sy, 0.62 * sz), side * 1.03 * sx, 0.75 * sy, rearZ - 0.28 * sz));
+      glow.push(place(new THREE.BoxGeometry(0.05 * sx, 0.36 * sy, 0.48 * sz), side * 1.075 * sx, 0.76 * sy, rearZ - 0.25 * sz));
+    }
+    dark.push(place(new THREE.BoxGeometry(2.35 * sx, 0.08 * sy, 0.28 * sz), 0, 1.04 * sy, rearZ - 0.2 * sz));
+  } else if (style === 2) {
+    body.push(place(new THREE.BoxGeometry(0.9 * sx, 0.17 * sy, 0.72 * sz), 0, 0.53 * sy, -1.48 * sz));
+    dark.push(
+      place(new THREE.BoxGeometry(0.2 * sx, 0.025 * sy, 0.38 * sz), -0.22 * sx, 0.63 * sy, -1.49 * sz),
+      place(new THREE.BoxGeometry(0.2 * sx, 0.025 * sy, 0.38 * sz), 0.22 * sx, 0.63 * sy, -1.49 * sz),
+    );
+    for (const side of [-1, 1]) rim.push(place(new THREE.CylinderGeometry(0.1 * sy, 0.13 * sy, 0.62 * sz, 12), side * sideX, -0.1 * sy, 0.68 * sz, Math.PI / 2));
+  } else if (style === 3) {
+    for (const side of [-1, 1]) {
+      body.push(place(new THREE.BoxGeometry(0.09 * sx, 0.56 * sy, 0.82 * sz), side * 0.72 * sx, 0.8 * sy, rearZ - 0.38 * sz, 0, 0, side * -0.16));
+      dark.push(place(new THREE.BoxGeometry(0.1 * sx, 0.45 * sy, 0.3 * sz), side * 0.58 * sx, 0.8 * sy, -1.6 * sz, 0, 0, side * 0.16));
+    }
+    dark.push(place(new THREE.BoxGeometry(2.12 * sx, 0.1 * sy, 0.22 * sz), 0, 0.98 * sy, rearZ - 0.32 * sz));
+  } else {
+    body.push(place(new THREE.BoxGeometry(0.82 * sx, 0.14 * sy, 0.62 * sz), 0, 0.82 * sy, 0.05 * sz));
+    dark.push(place(new THREE.BoxGeometry(1.66 * sx, 0.08 * sy, 0.24 * sz), 0, 1.03 * sy, 0.05 * sz));
+    for (const x of [-0.62, -0.2, 0.2, 0.62]) {
+      head.push(place(new THREE.CylinderGeometry(0.09 * sy, 0.09 * sy, 0.13 * sz, 10), x * sx, 1.06 * sy, 0.05 * sz, Math.PI / 2));
+    }
+    body.push(place(new THREE.BoxGeometry(1.8 * sx, 0.12 * sy, 0.28 * sz), 0, -0.31 * sy, frontZ + 0.25 * sz));
+  }
+
+  // Unique twin/triple outlets make the tail readable at replay camera distance.
+  const exhaustCount = style === 2 ? 4 : style === 4 ? 2 : 3;
+  for (let i = 0; i < exhaustCount; i++) {
+    const x = (i - (exhaustCount - 1) / 2) * 0.24 * sx;
+    rim.push(place(new THREE.CylinderGeometry(0.07 * sy, 0.09 * sy, 0.12 * sz, 10), x, -0.08 * sy, rearZ + 0.02 * sz, Math.PI / 2));
+  }
+}
+
 function buildModelSpec(id: CarModelId): CarModelGeometries {
   const variant = BODY_VARIANTS[id];
   const shapeId = variant?.template ?? id;
@@ -1189,6 +1338,8 @@ function buildModelSpec(id: CarModelId): CarModelGeometries {
       for (const x of [-0.72, -0.24, 0.24, 0.72]) head.push(place(new THREE.CylinderGeometry(0.12, 0.12, 0.14, 12), x * w, 1.48 * h, -2.22 * l, Math.PI / 2));
     }
   }
+
+  addBodyCraftDetails(id, wheels, body, dark, rim, glow, head, variant?.kit ?? stableModelStyle(id), variant);
 
   const refW = wheels[0];
   const singleWheel = buildDetailedWheel(refW.radius, refW.width, wheelSpokes, knobby);
