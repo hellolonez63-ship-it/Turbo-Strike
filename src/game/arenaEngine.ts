@@ -85,6 +85,7 @@ import {
 import { GoalNet } from './goalNet';
 import { TemplateCache } from './templateCache';
 import { HoopsNetSystem } from './hoopsNet';
+import { syncNetCorrectedBallVisual } from './netCollision';
 import { SoundEngine } from './sound';
 import { getHoopScoreRadius, normalizePrivateMatchSettings, PRIVATE_MATCH_MAX_BALLS, type PrivateMatchSettings, type PrivateMutationId } from './privateMatch';
 import { BowlingGame, VOLLEY_GRAVITY, VOLLEY_NET_HEIGHT, volleyGroundPoint, volleyWinner } from './sportsRules';
@@ -10570,6 +10571,9 @@ export class ArenaEngine {
     this.blueNet?.step(simDt, netBalls, this.cars);
     this.orangeNet?.step(simDt, netBalls, this.cars);
     this.hoopsNet?.step(simDt, netBalls, this.cars);
+    // Net contacts are resolved after the ball integrator, so immediately sync
+    // visuals to the corrected physics pose instead of showing a one-frame snap.
+    for (const ball of netBalls) syncNetCorrectedBallVisual(ball);
     this.updateEffects(simDt);
     this.withGoalBall(() => this.updateCamera(rawDt));
     this.updatePadsAndToasts(rawDt);

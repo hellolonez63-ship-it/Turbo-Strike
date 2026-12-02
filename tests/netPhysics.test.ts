@@ -3,6 +3,7 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { GoalNet } from '../src/game/goalNet';
 import { HoopsNetSystem } from '../src/game/hoopsNet';
+import { isContinuousBallSweep, syncNetCorrectedBallVisual } from '../src/game/netCollision';
 import type { ArenaDimensions, BallState } from '../src/game/types';
 
 function ballAt(x: number, y: number, z: number, vx: number, vy = 0, vz = 0, radius = 2.5): BallState {
@@ -10,6 +11,8 @@ function ballAt(x: number, y: number, z: number, vx: number, vy = 0, vz = 0, rad
     pos: new THREE.Vector3(x, y, z),
     vel: new THREE.Vector3(vx, vy, vz),
     radius,
+    mesh: new THREE.Group(),
+    shadowRing: { position: new THREE.Vector3() },
   } as BallState;
 }
 
@@ -146,6 +149,52 @@ test('fast hoop-net collisions resolve once and integrate the rebound without a 
   assert.ok(Math.abs(ball.pos.x - sweptEndX) < 3.5, `net collision correction teleported ${Math.abs(ball.pos.x - sweptEndX).toFixed(2)} units`);
   assert.ok(Number.isFinite(ball.pos.x) && Number.isFinite(ball.vel.x));
   net.dispose();
+});
+
+test('net sweep continuity rejects ball resets/seeks instead of treating them as high-speed net hits', () => {
+  const previous = new THREE.Vector3(0, 6, 0);
+  const normalStep = new THREE.Vector3(0, 6, 2);
+  const teleported = new THREE.Vector3(0, 6, 95);
+  assert.ok(isContinuousBallSweep(previous, normalStep, new THREE.Vector3(0, 0, 120), 2.5, 1 / 60));
+  assert.equal(isContinuousBallSweep(previous, teleported, new THREE.Vector3(0, 0, 120), 2.5, 1 / 60), false);
+});
+
+test('soccar net ignores a discontinuous ball relocation and does not snap it back across the field', () => {
+  const scene = new THREE.Scene();
+  const net = new GoalNet(scene, makeArena(12), 1, 0x38bdf8);
+  const ball = ballAt(0, 6, 0, 0, 0, 120);
+  net.step(1 / 60, ball, []);
+  ball.pos.set(0, 6, 96);
+  const teleportedEnd = ball.pos.clone();
+  net.step(1 / 60, ball, []);
+  assert.ok(ball.pos.distanceTo(teleportedEnd) < 1e-6, 'stale sweep must not pull the reset ball into the goal net');
+  net.dispose();
+});
+
+test('hoops net ignores a discontinuous ball relocation near the rim', () => {
+  const scene = new THREE.Scene();
+  const rimR = 9.5, rimY = 14.5, rimZ = 70, netH = 7.4;
+  const net = new HoopsNetSystem(scene, {
+    rimR, rimZAbs: rimZ, rimYBase: rimY, stepY: 30, count: 1, isTower: false, netH,
+  }, new THREE.Texture());
+  const ball = ballAt(0, 2, 0, 0, 0, 80, 2);
+  net.step(1 / 60, ball, []);
+  const t = 0.5;
+  const shellR = rimR * (0.95 * (1 - t) + 0.54 * t - 0.1 * Math.sin(t * Math.PI));
+  ball.pos.set(shellR + 1, rimY - netH * t, rimZ);
+  const teleportedEnd = ball.pos.clone();
+  net.step(1 / 60, ball, []);
+  assert.ok(ball.pos.distanceTo(teleportedEnd) < 1e-6, 'stale sweep must not bounce the reset ball off a distant hoop net');
+  net.dispose();
+});
+
+test('net-corrected positions synchronize the rendered ball and shadow in the same frame', () => {
+  const ball = ballAt(0, 0, 0, 0);
+  syncNetCorrectedBallVisual(ball);
+  ball.pos.set(3, 8, -11);
+  syncNetCorrectedBallVisual(ball);
+  assert.deepEqual(ball.mesh.position.toArray(), [3, 8, -11]);
+  assert.deepEqual(ball.shadowRing.position.toArray(), [3, 0.09, -11]);
 });
 
 test('hoop net keeps independent ball paths and prevents upward position snaps', () => {

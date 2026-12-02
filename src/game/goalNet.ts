@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ArenaDimensions, BallState, CarState } from './types';
+import { isContinuousBallSweep } from './netCollision';
 
 interface NetNode {
   pos: THREE.Vector3;
@@ -351,8 +352,11 @@ export class GoalNet {
   step(dt: number, ballOrBalls: BallState | readonly BallState[], cList: CarState[]): void {
     const balls = Array.isArray(ballOrBalls) ? ballOrBalls : [ballOrBalls];
     const ballPaths = balls.map((ball) => {
-      const previous = this.lastBallPositions.get(ball)?.clone() ?? ball.pos.clone();
-      const panelHit = this.resolveSoftGoalPanels(ball, previous, dt);
+      const storedPrevious = this.lastBallPositions.get(ball);
+      const previous = storedPrevious?.clone() ?? ball.pos.clone();
+      const continuous = !storedPrevious || isContinuousBallSweep(previous, ball.pos, ball.vel, ball.radius, dt);
+      if (!continuous) previous.copy(ball.pos);
+      const panelHit = continuous && this.resolveSoftGoalPanels(ball, previous, dt);
       const pathX = ball.pos.x - previous.x;
       const pathY = ball.pos.y - previous.y;
       const pathZ = ball.pos.z - previous.z;
@@ -363,9 +367,9 @@ export class GoalNet {
       const maxZ = Math.max(previous.z, ball.pos.z) + ball.radius;
       const netMinZ = Math.min(this.z0, this.z0 + Math.sign(this.z0 || 1) * this.gd) - 5;
       const netMaxZ = Math.max(this.z0, this.z0 + Math.sign(this.z0 || 1) * this.gd) + 5;
-      const near = panelHit ||
+      const near = continuous && (panelHit ||
         maxZ >= netMinZ && minZ <= netMaxZ &&
-        minX <= this.gw + 4 && maxX >= -this.gw - 4 && minY <= this.gh + 4;
+        minX <= this.gw + 4 && maxX >= -this.gw - 4 && minY <= this.gh + 4);
       return { ball, previous, end: ball.pos.clone(), panelHit, near, pathX, pathY, pathZ,
         pathLenSq: pathX * pathX + pathY * pathY + pathZ * pathZ,
         pathMinY: Math.min(previous.y, ball.pos.y) - ball.radius - 1.5,
