@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TOWER_FLOORS, type BallState, type CarState } from './types';
+import { isContinuousBallSweep } from './netCollision';
 
 export interface HoopNetConfig {
   rimR: number;
@@ -340,12 +341,15 @@ export class HoopsNetSystem {
     if (dt <= 0 || this.hoops.length === 0) return;
     const balls = Array.isArray(ballOrBalls) ? ballOrBalls : [ballOrBalls];
     const ballPaths = balls.map((ball) => {
-      const previous = this.lastBallPositions.get(ball)?.clone() ?? ball.pos.clone();
+      const storedPrevious = this.lastBallPositions.get(ball);
+      const previous = storedPrevious?.clone() ?? ball.pos.clone();
+      const continuous = !storedPrevious || isContinuousBallSweep(previous, ball.pos, ball.vel, ball.radius, dt);
+      if (!continuous) previous.copy(ball.pos);
       const pathX = ball.pos.x - previous.x;
       const pathY = ball.pos.y - previous.y;
       const pathZ = ball.pos.z - previous.z;
       return {
-        ball, previous, end: ball.pos.clone(), pathX, pathY, pathZ,
+        ball, previous, end: ball.pos.clone(), continuous, pathX, pathY, pathZ,
         pathLenSq: pathX * pathX + pathY * pathY + pathZ * pathZ,
         pathMinX: Math.min(ball.pos.x, previous.x) - ball.radius,
         pathMaxX: Math.max(ball.pos.x, previous.x) + ball.radius,
@@ -384,6 +388,7 @@ export class HoopsNetSystem {
     for (let hIdx = 0; hIdx < this.hoops.length; hIdx++) {
       const h = this.hoops[hIdx];
       const pathsForHoop = ballPaths.filter((path) =>
+        path.continuous &&
         path.pathMinZ <= h.zRim + h.rimR + 4.5 &&
         path.pathMaxZ >= h.zRim - h.rimR - 4.5 &&
         path.pathMinX <= h.rimR + 4.5 &&
